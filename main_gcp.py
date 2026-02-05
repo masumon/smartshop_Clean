@@ -7,7 +7,7 @@ import sys
 import os
 import logging
 from pathlib import Path
-from flask import Flask, render_template, jsonify, request
+from flask import Flask, render_template, render_template_string, jsonify, request
 from flask_cors import CORS
 
 # Add current directory to path
@@ -134,9 +134,11 @@ def api_info():
 def index():
     """মূল ড্যাশবোর্ড"""
     try:
+        # Try to load dashboard template
         return render_template('dashboard.html')
     except Exception as e:
-        logger.error(f"Dashboard error: {e}")
+        # Always fallback to default HTML on Heroku
+        logger.warning(f"Dashboard template not found, using fallback: {e}")
         return render_template_string(DEFAULT_HTML), 200
 
 # ================================
