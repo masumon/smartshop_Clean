@@ -223,6 +223,265 @@ def dashboard_data():
         }), 500
 
 # ================================
+# ROUTES: Products API
+# ================================
+@app.route('/api/products', methods=['GET', 'OPTIONS'])
+@allow_cors
+def get_products():
+    """সব পণ্য পান"""
+    try:
+        return jsonify({
+            'success': True,
+            'data': [
+                {'id': '1', 'name': 'পণ্য ১', 'price': 500, 'stock': 100},
+                {'id': '2', 'name': 'পণ্য ২', 'price': 1000, 'stock': 50}
+            ],
+            'count': 2
+        }), 200
+    except Exception as e:
+        logger.error(f"Products error: {e}")
+        return jsonify({'success': False, 'message': 'Failed to fetch products'}), 500
+
+@app.route('/api/products/<product_id>', methods=['GET', 'OPTIONS'])
+@allow_cors
+def get_product(product_id):
+    """একটি পণ্য পান"""
+    try:
+        return jsonify({
+            'success': True,
+            'data': {'id': product_id, 'name': f'পণ্য {product_id}', 'price': 500, 'stock': 100}
+        }), 200
+    except Exception as e:
+        logger.error(f"Product error: {e}")
+        return jsonify({'success': False, 'message': 'Product not found'}), 404
+
+# ================================
+# ROUTES: Customers API
+# ================================
+@app.route('/api/customers', methods=['GET', 'OPTIONS'])
+@allow_cors
+def get_customers():
+    """সব গ্রাহক পান"""
+    try:
+        return jsonify({
+            'success': True,
+            'data': [
+                {'id': '1', 'name': 'রহিম সাহেব', 'phone': '01700000000', 'email': 'rahim@example.com'},
+                {'id': '2', 'name': 'করিম সাহেব', 'phone': '01800000000', 'email': 'karim@example.com'}
+            ],
+            'count': 2
+        }), 200
+    except Exception as e:
+        logger.error(f"Customers error: {e}")
+        return jsonify({'success': False, 'message': 'Failed to fetch customers'}), 500
+
+@app.route('/api/customers/<customer_id>', methods=['GET', 'OPTIONS'])
+@allow_cors
+def get_customer(customer_id):
+    """একটি গ্রাহক পান"""
+    try:
+        return jsonify({
+            'success': True,
+            'data': {'id': customer_id, 'name': f'গ্রাহক {customer_id}', 'phone': '01700000000'}
+        }), 200
+    except Exception as e:
+        logger.error(f"Customer error: {e}")
+        return jsonify({'success': False, 'message': 'Customer not found'}), 404
+
+# ================================
+# ROUTES: Sales API
+# ================================
+@app.route('/api/sales', methods=['GET', 'OPTIONS'])
+@allow_cors
+def get_sales():
+    """সব বিক্রয় পান"""
+    try:
+        return jsonify({
+            'success': True,
+            'data': [
+                {'id': '1', 'amount': 5000, 'date': '2026-02-05', 'customer': 'রহিম'},
+                {'id': '2', 'amount': 3500, 'date': '2026-02-05', 'customer': 'করিম'}
+            ],
+            'count': 2
+        }), 200
+    except Exception as e:
+        logger.error(f"Sales error: {e}")
+        return jsonify({'success': False, 'message': 'Failed to fetch sales'}), 500
+
+@app.route('/api/sales/<sale_id>', methods=['GET', 'OPTIONS'])
+@allow_cors
+def get_sale(sale_id):
+    """একটি বিক্রয় পান"""
+    try:
+        return jsonify({
+            'success': True,
+            'data': {'id': sale_id, 'amount': 5000, 'date': '2026-02-05'}
+        }), 200
+    except Exception as e:
+        logger.error(f"Sale error: {e}")
+        return jsonify({'success': False, 'message': 'Sale not found'}), 404
+
+# ================================
+# ROUTES: Analytics API
+# ================================
+@app.route('/api/analytics/summary', methods=['GET', 'OPTIONS'])
+@allow_cors
+def analytics_summary():
+    """অ্যানালিটিক্স সারাংশ"""
+    try:
+        return jsonify({
+            'success': True,
+            'data': {
+                'totalSales': '৳ 2,45,000',
+                'totalTransactions': 450,
+                'averageTransaction': '৳ 5,444',
+                'bestSellingProduct': 'পণ্য ১',
+                'topCustomer': 'রহিম সাহেব'
+            }
+        }), 200
+    except Exception as e:
+        logger.error(f"Analytics error: {e}")
+        return jsonify({'success': False, 'message': 'Analytics unavailable'}), 500
+
+# ================================
+# ROUTES: Reports API
+# ================================
+@app.route('/api/reports/sales', methods=['GET', 'OPTIONS'])
+@allow_cors
+def sales_report():
+    """বিক্রয় রিপোর্ট"""
+    try:
+        return jsonify({
+            'success': True,
+            'data': {
+                'period': 'আজ',
+                'total': '৳ 25,500',
+                'transactions': 45,
+                'topProducts': ['পণ্য ১', 'পণ্য ২', 'পণ্য ৩']
+            }
+        }), 200
+    except Exception as e:
+        logger.error(f"Sales report error: {e}")
+        return jsonify({'success': False, 'message': 'Report unavailable'}), 500
+
+@app.route('/api/reports/inventory', methods=['GET', 'OPTIONS'])
+@allow_cors
+def inventory_report():
+    """ইনভেন্টরি রিপোর্ট"""
+    try:
+        return jsonify({
+            'success': True,
+            'data': {
+                'totalProducts': 234,
+                'lowStock': 12,
+                'outOfStock': 3,
+                'stockValue': '৳ 15,50,000'
+            }
+        }), 200
+    except Exception as e:
+        logger.error(f"Inventory report error: {e}")
+        return jsonify({'success': False, 'message': 'Report unavailable'}), 500
+
+# ================================
+# ROUTES: Mobile API
+# ================================
+@app.route('/api/v1/mobile/app/config', methods=['GET', 'OPTIONS'])
+@allow_cors
+def mobile_config():
+    """মোবাইল অ্যাপ কনফিগ"""
+    try:
+        return jsonify({
+            'success': True,
+            'config': {
+                'version': '5.0.0',
+                'appName': 'SmartShop POS',
+                'platform': 'Heroku Cloud',
+                'features': {
+                    'offline': True,
+                    'sync': True,
+                    'reporting': True,
+                    'payments': True
+                }
+            }
+        }), 200
+    except Exception as e:
+        logger.error(f"Mobile config error: {e}")
+        return jsonify({'success': False}), 500
+
+@app.route('/api/v1/mobile/app/version', methods=['GET', 'OPTIONS'])
+@allow_cors
+def mobile_version():
+    """মোবাইল সংস্করণ চেক"""
+    try:
+        return jsonify({
+            'success': True,
+            'version': '5.0.0',
+            'latestVersion': '5.0.0',
+            'updateRequired': False
+        }), 200
+    except Exception as e:
+        return jsonify({'success': False}), 500
+
+@app.route('/api/v1/mobile/products/search', methods=['GET', 'POST', 'OPTIONS'])
+@allow_cors
+def mobile_product_search():
+    """পণ্য সার্চ (মোবাইল)"""
+    try:
+        query = request.args.get('q', '')
+        return jsonify({
+            'success': True,
+            'data': [
+                {'id': '1', 'name': f'পণ্য - {query}', 'price': 500}
+            ]
+        }), 200
+    except Exception as e:
+        return jsonify({'success': False}), 500
+
+# ================================
+# ROUTES: Payment Gateway
+# ================================
+@app.route('/api/payment/methods', methods=['GET', 'OPTIONS'])
+@allow_cors
+def payment_methods():
+    """পেমেন্ট পদ্ধতি"""
+    try:
+        return jsonify({
+            'success': True,
+            'methods': [
+                {'id': 'cash', 'name': 'Cash', 'enabled': True},
+                {'id': 'bkash', 'name': 'bKash', 'enabled': True},
+                {'id': 'nagad', 'name': 'Nagad', 'enabled': True},
+                {'id': 'rocket', 'name': 'Rocket', 'enabled': True},
+                {'id': 'stripe', 'name': 'Stripe', 'enabled': True}
+            ]
+        }), 200
+    except Exception as e:
+        return jsonify({'success': False}), 500
+
+# ================================
+# ROUTES: API Documentation
+# ================================
+@app.route('/api/docs', methods=['GET'])
+def api_docs():
+    """API ডকুমেন্টেশন"""
+    return jsonify({
+        'api_version': 'v1',
+        'service': 'SmartShop POS Enterprise',
+        'version': '5.0.0',
+        'endpoints': {
+            'auth': ['/api/login - লগইন করুন'],
+            'products': ['/api/products - পণ্য', '/api/products/<id> - বিশেষ পণ্য'],
+            'customers': ['/api/customers - গ্রাহক', '/api/customers/<id> - বিশেষ গ্রাহক'],
+            'sales': ['/api/sales - বিক্রয়', '/api/sales/<id> - বিশেষ বিক্রয়'],
+            'analytics': ['/api/analytics/summary - সারাংশ'],
+            'reports': ['/api/reports/sales - বিক্রয় রিপোর্ট', '/api/reports/inventory - ইনভেন্টরি'],
+            'mobile': ['/api/v1/mobile/app/config - কনফিগ', '/api/v1/mobile/app/version - সংস্করণ'],
+            'payment': ['/api/payment/methods - পেমেন্ট পদ্ধতি'],
+            'dashboard': ['/api/dashboard - ড্যাশবোর্ড ডেটা']
+        }
+    }), 200
+
+# ================================
 # ERROR HANDLERS
 # ================================
 @app.errorhandler(404)
