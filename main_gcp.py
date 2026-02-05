@@ -16,7 +16,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # ================================
 # SETUP: Flask Application
 # ================================
-app = Flask(__name__)
+# Set template and static folders for web dashboard
+template_folder = os.path.join(os.path.dirname(__file__), 'web_dashboard', 'frontend')
+static_folder = os.path.join(os.path.dirname(__file__), 'web_dashboard', 'frontend')
+
+app = Flask(__name__, template_folder=template_folder, static_folder=static_folder)
 CORS(app)
 
 # Configure app for cloud
@@ -146,11 +150,11 @@ def api_info():
 def index():
     """মূল ড্যাশবোর্ড"""
     try:
-        # Try to load dashboard template
-        return render_template('dashboard.html')
+        # Try to load dashboard template from web_dashboard
+        return render_template('index.html')
     except Exception as e:
-        # Always fallback to default HTML on Heroku
-        logger.warning(f"Dashboard template not found, using fallback: {e}")
+        # Fallback to default HTML on Heroku
+        logger.warning(f"Dashboard template not found: {e}")
         return render_template_string(DEFAULT_HTML), 200
 
 # ================================
@@ -187,6 +191,35 @@ def login():
         return jsonify({
             'success': False,
             'message': 'Login failed'
+        }), 500
+
+# ================================
+# ROUTES: Dashboard Data
+# ================================
+@app.route('/api/dashboard', methods=['GET', 'OPTIONS'])
+@allow_cors
+def dashboard_data():
+    """ড্যাশবোর্ড ডেটা API"""
+    try:
+        return jsonify({
+            'todaySales': '৳ 25,500',
+            'totalRevenue': '৳ 2,45,000',
+            'totalCustomers': 156,
+            'activeProducts': 234,
+            'lowStockItems': 12,
+            'todaysTransactions': 45,
+            'averageOrderValue': '৳ 5,667',
+            'returnRate': '2.3%',
+            'chartData': {
+                'labels': ['সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার', 'শনিবার', 'রবিবার'],
+                'sales': [12500, 15000, 18500, 14200, 22500, 28500, 25000],
+                'orders': [42, 51, 63, 38, 78, 95, 87]
+            }
+        }), 200
+    except Exception as e:
+        logger.error(f"Dashboard data error: {e}")
+        return jsonify({
+            'error': 'Failed to fetch dashboard data'
         }), 500
 
 # ================================

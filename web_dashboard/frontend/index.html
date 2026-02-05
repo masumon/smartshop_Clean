@@ -5,24 +5,85 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SmartShop POS - Dashboard</title>
     <style>
-        body { font-family: Arial, sans-serif; margin: 0; padding: 20px; background: #f5f5f5; }
-        .dashboard { max-width: 1200px; margin: 0 auto; }
-        .card { background: white; padding: 20px; margin: 10px 0; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
-        h1 { color: #2563eb; }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f0f2f5; }
+
+        header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        header h1 { margin: 0; }
+
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+
+        .dashboard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px; margin-top: 20px; }
+
+        .card {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+
+        .card:hover { transform: translateY(-5px); box-shadow: 0 8px 12px rgba(0,0,0,0.15); }
+
+        .card h2 { font-size: 14px; color: #666; margin-bottom: 10px; text-transform: uppercase; font-weight: 600; }
+        .card .value { font-size: 32px; color: #667eea; font-weight: bold; }
+        .card .subtitle { font-size: 12px; color: #999; margin-top: 10px; }
+
+        .loading { text-align: center; padding: 40px; }
+        .loading::after { content: '...'; animation: dots 1.5s steps(3, end) infinite; }
+        @keyframes dots { 0%, 20% { content: '.'; } 40% { content: '..'; } 60%, 100% { content: '...'; } }
+
+        footer { text-align: center; padding: 20px; color: #999; font-size: 12px; margin-top: 40px; border-top: 1px solid #eee; }
     </style>
 </head>
 <body>
-    <div class="dashboard">
-        <h1>SmartShop POS Dashboard</h1>
-        <div class="card">
-            <h2>আজকের বিক্রয়</h2>
-            <p id="todaySales">Loading...</p>
+    <header>
+        <h1>🛒 SmartShop POS</h1>
+        <p style="margin-top: 5px; opacity: 0.9;">Enterprise Dashboard v5.0.0</p>
+    </header>
+
+    <div class="container">
+        <div class="dashboard-grid">
+            <div class="card">
+                <h2>আজকের বিক্রয়</h2>
+                <div class="value" id="todaySales" class="loading">লোডিং...</div>
+                <div class="subtitle">আজকের মোট বিক্রয়</div>
+            </div>
+
+            <div class="card">
+                <h2>মোট রাজস্ব</h2>
+                <div class="value" id="totalRevenue" class="loading">লোডিং...</div>
+                <div class="subtitle">সব সময়ের রাজস্ব</div>
+            </div>
+
+            <div class="card">
+                <h2>মোট গ্রাহক</h2>
+                <div class="value" id="totalCustomers" class="loading">লোডিং...</div>
+                <div class="subtitle">রেজিস্টার্ড গ্রাহক</div>
+            </div>
+
+            <div class="card">
+                <h2>সক্রিয় পণ্য</h2>
+                <div class="value" id="activeProducts" class="loading">লোডিং...</div>
+                <div class="subtitle">মোট পণ্যের সংখ্যা</div>
+            </div>
         </div>
-        <div class="card">
-            <h2>মোট রাজস্ব</h2>
-            <p id="totalRevenue">Loading...</p>
+
+        <div style="background: white; padding: 20px; border-radius: 10px; margin-top: 30px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
+            <h2 style="color: #667eea; margin-bottom: 15px;">📊 সিস্টেম তথ্য</h2>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px;">
+                <div><strong>Version:</strong> 5.0.0</div>
+                <div><strong>Platform:</strong> Heroku (Cloud)</div>
+                <div><strong>Status:</strong> ✅ Online</div>
+                <div><strong>Uptime:</strong> 24/7</div>
+            </div>
         </div>
     </div>
+
+    <footer>
+        <p>SmartShop POS Enterprise System | © 2026 | Deployed on Heroku Cloud</p>
+    </footer>
+
     <script src="dashboard.js"></script>
 </body>
 </html>
