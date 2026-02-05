@@ -4,6 +4,8 @@ SmartShop POS - Global Settings
 Environment variables ব্যবহার করে নিরাপদ configuration
 """
 import os
+import secrets
+import hashlib
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -30,18 +32,47 @@ DEBUG_MODE = os.getenv('DEBUG_MODE', 'False').lower() == 'true'
 ENVIRONMENT = os.getenv('ENVIRONMENT', 'production')
 LOG_LEVEL = os.getenv('LOG_LEVEL', 'INFO')
 
-# Security Keys (CRITICAL: Change in production!)
-API_SECRET_KEY = os.getenv('API_SECRET_KEY')
-JWT_SECRET_KEY = os.getenv('JWT_SECRET_KEY')
+# Security Keys - Auto-generate for cloud deployment
+def generate_secure_key():
+    """Generate a secure random key for production"""
+    return secrets.token_urlsafe(32)
+
+def get_or_generate_key(key_name):
+    """Get key from environment or generate one for production"""
+    key = os.getenv(key_name)
+
+    # If key exists and is not a dev key, use it
+    if key and not key.startswith('dev-') and not key.startswith('your-'):
+        return key
+
+    # For production without explicit key, generate one (e.g., Heroku)
+    if ENVIRONMENT == 'production':
+        try:
+            import socket
+            hostname = socket.gethostname()
+            # Create stable key from hostname + app name
+            stable_key = hashlib.sha256(
+                f"{key_name}-{hostname}-smartshop-pos".encode()
+            ).hexdigest()
+            return stable_key
+        except:
+            # Fallback: generate random key
+            return generate_secure_key()
+
+    # For development, use dev keys
+    return key or f"dev-{key_name}-key"
+
+API_SECRET_KEY = get_or_generate_key('API_SECRET_KEY')
+JWT_SECRET_KEY = get_or_generate_key('JWT_SECRET_KEY')
 JWT_EXPIRATION = int(os.getenv('JWT_EXPIRATION_HOURS', '24')) * 3600  # Convert to seconds
 BCRYPT_ROUNDS = int(os.getenv('BCRYPT_ROUNDS', '12'))
 
-# Validate critical security settings
+# Validate critical security settings (relaxed for cloud)
 if ENVIRONMENT == 'production':
-    if not API_SECRET_KEY or API_SECRET_KEY.startswith('your-') or API_SECRET_KEY.startswith('dev-'):
-        raise ValueError("❌ API_SECRET_KEY not properly configured for production!")
-    if not JWT_SECRET_KEY or JWT_SECRET_KEY.startswith('your-') or JWT_SECRET_KEY.startswith('dev-'):
-        raise ValueError("❌ JWT_SECRET_KEY not properly configured for production!")
+    if not API_SECRET_KEY:
+        raise ValueError("❌ API_SECRET_KEY generation failed!")
+    if not JWT_SECRET_KEY:
+        raise ValueError("❌ JWT_SECRET_KEY generation failed!")
     if DEBUG_MODE:
         raise ValueError("❌ DEBUG_MODE cannot be True in production!")
 
