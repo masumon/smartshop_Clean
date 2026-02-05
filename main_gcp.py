@@ -48,6 +48,18 @@ def setup_logging():
 logger = setup_logging()
 
 # ================================
+# SETUP: CORS Helper
+# ================================
+def allow_cors(f):
+    """Decorator to allow CORS and handle OPTIONS"""
+    def wrapper(*args, **kwargs):
+        if request.method == 'OPTIONS':
+            return '', 204
+        return f(*args, **kwargs)
+    wrapper.__name__ = f.__name__
+    return wrapper
+
+# ================================
 # SETUP: Configuration
 # ================================
 def setup_config():
@@ -144,11 +156,12 @@ def index():
 # ================================
 # ROUTES: Login
 # ================================
-@app.route('/api/login', methods=['POST'])
+@app.route('/api/login', methods=['POST', 'OPTIONS'])
+@allow_cors
 def login():
     """লগইন API"""
     try:
-        data = request.get_json()
+        data = request.get_json() or {}
         username = data.get('username', '')
         password = data.get('password', '')
 
