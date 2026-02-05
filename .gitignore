@@ -1,0 +1,69 @@
+# Environment Variables
+.env
+.env.local
+.env.*.local
+
+# Virtual Environment
+.venv/
+venv/
+ENV/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Database
+*.db
+*.sqlite3
+database/backups/*
+
+# Logs
+logs/
+*.log
+
+# Config Files
+config/local_*.json
+*.local.json
+
+# Temporary Files
+.tmp/
+temp/
+*.tmp
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Test Coverage
+htmlcov/
+.coverage
+.pytest_cache/
+
+# Security
+*.key
+*.pem
+*.crt
+credentials.json
+
+# Windows Special Files
+nul
+con
+prn
+aux
+com1
+lpt1

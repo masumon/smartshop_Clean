@@ -1,0 +1,12 @@
+{
+  "quotation": true,
+  "warranty": true,
+  "loyalty": true,
+  "service": true,
+  "expense": true,
+  "sms": true,
+  "ai": true,
+  "cloud_sync": false,
+  "mobile_app": true,
+  "web_dashboard": true
+}

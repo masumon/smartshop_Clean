@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartShop POS - Dashboard</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 0; padding: 20px; background: #f5f5f5; }
+        .dashboard { max-width: 1200px; margin: 0 auto; }
+        .card { background: white; padding: 20px; margin: 10px 0; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        h1 { color: #2563eb; }
+    </style>
+</head>
+<body>
+    <div class="dashboard">
+        <h1>SmartShop POS Dashboard</h1>
+        <div class="card">
+            <h2>আজকের বিক্রয়</h2>
+            <p id="todaySales">Loading...</p>
+        </div>
+        <div class="card">
+            <h2>মোট রাজস্ব</h2>
+            <p id="totalRevenue">Loading...</p>
+        </div>
+    </div>
+    <script src="dashboard.js"></script>
+</body>
+</html>

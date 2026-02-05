@@ -1,0 +1,6 @@
+{
+  "provider": "aws",
+  "bucket": "",
+  "region": "ap-south-1",
+  "enabled": false
+}

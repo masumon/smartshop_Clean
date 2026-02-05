@@ -1,0 +1,371 @@
+"""SmartShop POS - Sales Window"""
+import tkinter as tk
+from tkinter import ttk, messagebox
+from sale.sale_cart import SaleCart
+from sale.sale import get_sale_manager
+from product.product import get_product_manager
+from customer.customer import get_customer_manager
+from auth.login import get_login_manager
+from utils import format_currency
+
+class SalesWindow:
+    def __init__(self, parent):
+        self.window = tk.Toplevel(parent)
+        self.window.title("বিক্রয় করুন")
+        self.window.geometry("1400x800")
+        self.window.state('zoomed')
+        self.cart = SaleCart()
+        self.sale_manager = get_sale_manager()
+        self.product_manager = get_product_manager()
+        self.customer_manager = get_customer_manager()
+        self.login_manager = get_login_manager()
+        self.selected_customer = None
+        self.setup_ui()
+        self.window.after(500, self.load_products)  # বিলম্বে পণ্য লোড করুন
+    
+    def setup_ui(self):
+        main_frame = ttk.Frame(self.window, padding=10)
+        main_frame.pack(fill=tk.BOTH, expand=True)
+        
+        top_frame = ttk.Frame(main_frame)
+        top_frame.pack(fill=tk.X, pady=10)
+        ttk.Label(top_frame, text="কাস্টমার:", font=('Arial', 11, 'bold')).pack(side=tk.LEFT, padx=5)
+        self.customer_var = tk.StringVar(value="Walk-in Customer")
+        ttk.Entry(top_frame, textvariable=self.customer_var, width=30).pack(side=tk.LEFT, padx=5)
+        ttk.Button(top_frame, text="খুঁজুন", command=self.search_customer).pack(side=tk.LEFT, padx=5)
+        
+        ttk.Label(top_frame, text="পণ্য খুঁজুন:", font=('Arial', 11, 'bold')).pack(side=tk.LEFT, padx=(20, 5))
+        self.product_search_var = tk.StringVar()
+        product_search = ttk.Entry(top_frame, textvariable=self.product_search_var, width=40)
+        product_search.pack(side=tk.LEFT, padx=5)
+        product_search.bind('<KeyRelease>', self.search_products)
+        
+        middle_frame = ttk.Frame(main_frame)
+        middle_frame.pack(fill=tk.BOTH, expand=True, pady=10)
+        
+        left_frame = ttk.LabelFrame(middle_frame, text="পণ্য তালিকা", padding=10)
+        left_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 10))
+        
+        columns = ('id', 'name', 'price', 'stock')
+        self.product_tree = ttk.Treeview(left_frame, columns=columns, show='headings', height=20)
+        self.product_tree.heading('id', text='আইডি')
+        self.product_tree.heading('name', text='পণ্য')
+        self.product_tree.heading('price', text='মূল্য')
+        self.product_tree.heading('stock', text='স্টক')
+        self.product_tree.column('id', width=60)
+        self.product_tree.column('name', width=300)
+        self.product_tree.column('price', width=100)
+        self.product_tree.column('stock', width=80)
+        
+        product_scroll = ttk.Scrollbar(left_frame, orient=tk.VERTICAL, command=self.product_tree.yview)
+        self.product_tree.configure(yscrollcommand=product_scroll.set)
+        self.product_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        product_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        self.product_tree.bind('<Double-1>', self.add_to_cart)
+        
+        right_frame = ttk.LabelFrame(middle_frame, text="বিক্রয় কার্ট", padding=10)
+        right_frame.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True)
+        
+        cart_columns = ('product', 'qty', 'price', 'total')
+        self.cart_tree = ttk.Treeview(right_frame, columns=cart_columns, show='headings', height=15)
+        self.cart_tree.heading('product', text='পণ্য')
+        self.cart_tree.heading('qty', text='পরিমাণ')
+        self.cart_tree.heading('price', text='মূল্য')
+        self.cart_tree.heading('total', text='মোট')
+        self.cart_tree.column('product', width=250)
+        self.cart_tree.column('qty', width=80)
+        self.cart_tree.column('price', width=100)
+        self.cart_tree.column('total', width=100)
+        
+        cart_scroll = ttk.Scrollbar(right_frame, orient=tk.VERTICAL, command=self.cart_tree.yview)
+        self.cart_tree.configure(yscrollcommand=cart_scroll.set)
+        self.cart_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        cart_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        
+        cart_btn_frame = ttk.Frame(right_frame)
+        cart_btn_frame.pack(fill=tk.X, pady=10)
+        ttk.Button(cart_btn_frame, text="+", command=self.increase_qty).pack(side=tk.LEFT, padx=5)
+        ttk.Button(cart_btn_frame, text="-", command=self.decrease_qty).pack(side=tk.LEFT, padx=5)
+        ttk.Button(cart_btn_frame, text="মুছুন", command=self.remove_from_cart).pack(side=tk.LEFT, padx=5)
+        
+        bottom_frame = ttk.Frame(main_frame)
+        bottom_frame.pack(fill=tk.X, pady=10)
+        
+        total_frame = tk.LabelFrame(bottom_frame, text="মোট হিসাব", font=('Arial', 11, 'bold'), padx=20, pady=10)
+        total_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 10))
+        
+        subtotal_row = ttk.Frame(total_frame)
+        subtotal_row.pack(fill=tk.X, pady=5)
+        ttk.Label(subtotal_row, text="সাবটোটাল:", font=('Arial', 12)).pack(side=tk.LEFT)
+        self.subtotal_label = ttk.Label(subtotal_row, text="৳ 0.00", font=('Arial', 12, 'bold'))
+        self.subtotal_label.pack(side=tk.LEFT, padx=(20, 0))
+        
+        discount_row = ttk.Frame(total_frame)
+        discount_row.pack(fill=tk.X, pady=5)
+        ttk.Label(discount_row, text="ছাড়:", font=('Arial', 12)).pack(side=tk.LEFT)
+        self.discount_var = tk.StringVar(value="0")
+        discount_spinbox = ttk.Spinbox(discount_row, from_=0, to=10000, textvariable=self.discount_var, width=10)
+        discount_spinbox.pack(side=tk.LEFT, padx=10)
+        discount_spinbox.bind('<KeyRelease>', lambda e: self.update_total())
+        
+        grand_total_row = ttk.Frame(total_frame)
+        grand_total_row.pack(fill=tk.X, pady=5)
+        ttk.Label(grand_total_row, text="মোট:", font=('Arial', 12, 'bold')).pack(side=tk.LEFT)
+        self.grand_total_label = ttk.Label(grand_total_row, text="৳ 0.00", font=('Arial', 12, 'bold'), foreground='red')
+        self.grand_total_label.pack(side=tk.LEFT, padx=(20, 0))
+        
+        payment_frame = tk.LabelFrame(bottom_frame, text="পেমেন্ট", font=('Arial', 11, 'bold'), padx=20, pady=10)
+        payment_frame.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True)
+        
+        payment_row = ttk.Frame(payment_frame)
+        payment_row.pack(fill=tk.X, pady=5)
+        ttk.Label(payment_row, text="পদ্ধতি:", font=('Arial', 11)).pack(side=tk.LEFT)
+        self.payment_method = tk.StringVar(value="নগদ")
+        ttk.Combobox(payment_row, textvariable=self.payment_method, values=['নগদ', 'কার্ড', 'চেক'], state='readonly', width=20).pack(side=tk.LEFT, padx=10)
+        
+        paid_row = ttk.Frame(payment_frame)
+        paid_row.pack(fill=tk.X, pady=5)
+        ttk.Label(paid_row, text="প্রদত্ত:", font=('Arial', 11)).pack(side=tk.LEFT)
+        self.paid_var = tk.StringVar(value="0")
+        paid_entry = ttk.Entry(paid_row, textvariable=self.paid_var, width=20)
+        paid_entry.pack(side=tk.LEFT, padx=10)
+        paid_entry.bind('<KeyRelease>', lambda e: self.calculate_change())
+        
+        change_row = ttk.Frame(payment_frame)
+        change_row.pack(fill=tk.X, pady=5)
+        ttk.Label(change_row, text="পরিবর্তন:", font=('Arial', 11)).pack(side=tk.LEFT)
+        self.change_label = ttk.Label(change_row, text="৳ 0.00", font=('Arial', 11, 'bold'))
+        self.change_label.pack(side=tk.LEFT, padx=(10, 0))
+        
+        button_frame = ttk.Frame(payment_frame)
+        button_frame.pack(fill=tk.X, pady=10)
+        ttk.Button(button_frame, text="বিক্রয় সম্পূর্ণ করুন", command=self.complete_sale).pack(side=tk.LEFT, padx=5)
+        ttk.Button(button_frame, text="রিসেট", command=self.reset_form).pack(side=tk.LEFT, padx=5)
+    
+    def load_products(self):
+        """সমস্ত পণ্য লোড করুন"""
+        try:
+            for item in self.product_tree.get_children():
+                self.product_tree.delete(item)
+            products = self.product_manager.get_all_products()
+            if products:
+                for p in products:
+                    self.product_tree.insert('', 'end', values=(
+                        p['id'], 
+                        p['name'], 
+                        f"৳{float(p['sale_price']):.2f}", 
+                        int(p['stock_quantity'])
+                    ))
+        except Exception as e:
+            messagebox.showerror("ত্রুটি", f"পণ্য লোড ব্যর্থ: {str(e)}")
+    
+    def search_products(self, event=None):
+        """পণ্য খুঁজুন"""
+        search_text = self.product_search_var.get().lower()
+        for item in self.product_tree.get_children():
+            self.product_tree.delete(item)
+        
+        if not search_text:
+            self.load_products()
+            return
+        
+        try:
+            products = self.product_manager.get_all_products()
+            for p in products:
+                if search_text in p['name'].lower() or search_text in str(p['id']):
+                    self.product_tree.insert('', 'end', values=(
+                        p['id'],
+                        p['name'],
+                        f"৳{float(p['sale_price']):.2f}",
+                        int(p['stock_quantity'])
+                    ))
+        except Exception as e:
+            messagebox.showerror("ত্রুটি", f"খোঁজ ব্যর্থ: {str(e)}")
+    
+    def add_to_cart(self, event=None):
+        """কার্টে পণ্য যোগ করুন"""
+        try:
+            selection = self.product_tree.selection()
+            if not selection:
+                messagebox.showwarning("সতর্কতা", "পণ্য নির্বাচন করুন")
+                return
+            
+            product_id = self.product_tree.item(selection[0])['values'][0]
+            product_id = int(product_id)
+            product = self.product_manager.get_product_by_id(product_id)
+            
+            if not product:
+                messagebox.showerror("ত্রুটি", "পণ্য পাওয়া যায়নি")
+                return
+            
+            if product['stock_quantity'] <= 0:
+                messagebox.showwarning("স্টক নেই", f"পণ্য '{product['name']}' এর স্টক শেষ")
+                return
+            
+            # আইটেম কার্টে যোগ করুন
+            product_id_int = int(product['id'])
+            self.cart.add_item(
+                product_id=product_id_int,
+                product_name=product['name'],
+                unit_price=float(product['sale_price']),
+                quantity=1
+            )
+
+            self.update_cart_display()
+            messagebox.showinfo("সফল", f"'{product['name']}' কার্টে যোগ হয়েছে")
+        except Exception as e:
+            import traceback
+            messagebox.showerror("ত্রুটি", f"কার্টে যোগ ব্যর্থ: {str(e)}\n\n{traceback.format_exc()}")
+    
+    def update_cart_display(self):
+        """কার্ট ডিসপ্লে আপডেট করুন"""
+        for item in self.cart_tree.get_children():
+            self.cart_tree.delete(item)
+        
+        for item in self.cart.get_items():
+            self.cart_tree.insert('', 'end', values=(
+                item['product_name'],
+                int(item['quantity']),
+                format_currency(float(item['unit_price'])),
+                format_currency(float(item['total_price']))
+            ))
+        self.update_total()
+    
+    def update_total(self):
+        """মোট রাশি আপডেট করুন"""
+        subtotal = self.cart.get_total()
+        try:
+            discount = float(self.discount_var.get() or 0)
+        except:
+            discount = 0
+        grand_total = max(0, subtotal - discount)
+        
+        self.subtotal_label.config(text=format_currency(subtotal))
+        self.grand_total_label.config(text=format_currency(grand_total))
+        self.paid_var.set(str(grand_total))
+        self.calculate_change()
+    
+    def calculate_change(self):
+        """পরিবর্তন হিসাব করুন"""
+        try:
+            grand_total = float(self.grand_total_label.cget('text').replace('৳ ', '').replace(',', ''))
+            paid = float(self.paid_var.get() or 0)
+            change = paid - grand_total
+            self.change_label.config(text=format_currency(max(0, change)))
+        except:
+            self.change_label.config(text="৳ 0.00")
+    
+    def increase_qty(self):
+        """পরিমাণ বাড়ান"""
+        selection = self.cart_tree.selection()
+        if not selection:
+            messagebox.showwarning("সতর্কতা", "আইটেম নির্বাচন করুন")
+            return
+        try:
+            index = self.cart_tree.index(selection[0])
+            item = self.cart.get_items()[index]
+            product = self.product_manager.get_product_by_id(int(item['product_id']))
+            if item['quantity'] >= product['stock_quantity']:
+                messagebox.showwarning("স্টক", "পর্যাপ্ত স্টক নেই")
+                return
+            self.cart.update_quantity(item['product_id'], item['quantity'] + 1)
+            self.update_cart_display()
+        except Exception as e:
+            messagebox.showerror("ত্রুটি", str(e))
+    
+    def decrease_qty(self):
+        """পরিমাণ কমান"""
+        selection = self.cart_tree.selection()
+        if not selection:
+            messagebox.showwarning("সতর্কতা", "আইটেম নির্বাচন করুন")
+            return
+        try:
+            index = self.cart_tree.index(selection[0])
+            item = self.cart.get_items()[index]
+            if item['quantity'] > 1:
+                self.cart.update_quantity(item['product_id'], item['quantity'] - 1)
+                self.update_cart_display()
+            else:
+                messagebox.showwarning("সতর্কতা", "পরিমাণ ন্যূনতম 1")
+        except Exception as e:
+            messagebox.showerror("ত্রুটি", str(e))
+    
+    def remove_from_cart(self):
+        """কার্ট থেকে মুছুন"""
+        selection = self.cart_tree.selection()
+        if not selection:
+            messagebox.showwarning("সতর্কতা", "আইটেম নির্বাচন করুন")
+            return
+        try:
+            index = self.cart_tree.index(selection[0])
+            item = self.cart.get_items()[index]
+            self.cart.remove_item(item['product_id'])
+            self.update_cart_display()
+        except Exception as e:
+            messagebox.showerror("ত্রুটি", str(e))
+    
+    def search_customer(self):
+        """কাস্টমার খুঁজুন"""
+        phone = self.customer_var.get()
+        if not phone or phone == "Walk-in Customer":
+            return
+        try:
+            customer = self.customer_manager.get_customer_by_phone(phone)
+            if customer:
+                self.selected_customer = customer
+                self.customer_var.set(f"{customer['name']} - {customer['phone']}")
+            else:
+                messagebox.showinfo("তথ্য", "কাস্টমার পাওয়া যায়নি")
+        except Exception as e:
+            messagebox.showerror("ত্রুটি", str(e))
+    
+    def complete_sale(self):
+        """বিক্রয় সম্পূর্ণ করুন"""
+        if not self.cart.get_items():
+            messagebox.showwarning("কার্ট খালি", "কার্টে পণ্য নেই")
+            return
+        try:
+            discount = float(self.discount_var.get() or 0)
+            paid_amount = float(self.paid_var.get() or 0)
+            
+            total = self.cart.get_total() - discount
+            if paid_amount < total:
+                messagebox.showwarning("পেমেন্ট", "প্রদত্ত পরিমাণ অপর্যাপ্ত")
+                return
+        except:
+            messagebox.showerror("ত্রুটি", "সঠিক পরিমাণ লিখুন")
+            return
+        
+        try:
+            customer_id = self.selected_customer['id'] if self.selected_customer else None
+            user = self.login_manager.get_current_user()
+            payment_methods = {'নগদ': 'cash', 'কার্ড': 'card', 'চেক': 'cheque'}
+            
+            result = self.sale_manager.create_sale(
+                customer_id=customer_id,
+                user_id=user['id'],
+                items=self.cart.get_items(),
+                discount=discount,
+                paid_amount=paid_amount,
+                payment_method=payment_methods.get(self.payment_method.get(), 'cash')
+            )
+            
+            if result['success']:
+                messagebox.showinfo("সফল", f"বিক্রয় সফল!\nইনভয়েস: {result.get('invoice_no', 'N/A')}")
+                self.reset_form()
+            else:
+                messagebox.showerror("ব্যর্থ", result.get('message', 'বিক্রয় ব্যর্থ'))
+        except Exception as e:
+            messagebox.showerror("ত্রুটি", f"বিক্রয় প্রক্রিয়া ব্যর্থ: {str(e)}")
+    
+    def reset_form(self):
+        """ফর্ম রিসেট করুন"""
+        self.cart.clear()
+        self.update_cart_display()
+        self.customer_var.set("Walk-in Customer")
+        self.selected_customer = None
+        self.discount_var.set("0")
+        self.paid_var.set("0")
+        self.payment_method.set("নগদ")
+        self.product_search_var.set("")
+        self.load_products()

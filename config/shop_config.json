@@ -1,0 +1,9 @@
+{
+  "shop_name": "SmartShop",
+  "shop_address": "Sylhet, Bangladesh",
+  "shop_phone": "+880-1XXX-XXXXXX",
+  "shop_email": "info@smartshop.com",
+  "currency": "BDT",
+  "tax_enabled": false,
+  "default_tax_rate": 0
+}

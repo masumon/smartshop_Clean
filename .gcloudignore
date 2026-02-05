@@ -1,0 +1,66 @@
+# এই ফাইলগুলি GCP এ আপলোড হবে না
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+venv/
+env/
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+*.log
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Build
+build/
+dist/
+*.egg-info/
+
+# Local files
+*.db
+.env
+.env.local
+local_data/
+
+# Test files
+test_*.py
+*_test.py
+
+# Temporary
+tmp/
+temp/
+*.tmp
+
+# Git
+.git
+.gitignore
+.gitattributes
+
+# Documentation
+docs/
+*.md
+
+# Windows specific
+*.bat
+*.exe
+spec/
+
+# Distribution
+SmartShop-POS-Distribution/
+dist/

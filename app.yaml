@@ -1,0 +1,27 @@
+runtime: python311
+
+entrypoint: gunicorn -b :$PORT main_gcp:app --timeout 120 --workers 2
+
+env: standard
+instance_class: F2
+
+env_variables:
+  PORT: "8080"
+  FLASK_ENV: "production"
+  DATABASE_URL: "sqlite:///smartshop_cloud.db"
+
+automatic_scaling:
+  min_instances: 1
+  max_instances: 5
+
+handlers:
+- url: /static
+  static_dir: static
+  secure: always
+
+- url: .*
+  script: auto
+  secure: always
+
+runtime_settings:
+  operating_system: ubuntu22
