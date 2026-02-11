@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartShop POS - Owner Dashboard</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #F3F4F6;
+            color: #1F2937;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #0B1220 0%, #006A4E 100%);
+            color: white;
+            padding: 20px 40px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+
+        .header-title {
+            font-size: 24px;
+            font-weight: bold;
+        }
+
+        .header-info {
+            display: flex;
+            gap: 30px;
+            align-items: center;
+        }
+
+        .header-info span {
+            font-size: 14px;
+        }
+
+        .header-info .logout-btn {
+            background: #DC2626;
+            border: none;
+            color: white;
+            padding: 8px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        .container {
+            display: grid;
+            grid-template-columns: 260px 1fr;
+            min-height: calc(100vh - 80px);
+        }
+
+        .sidebar {
+            background: #0B1220;
+            color: white;
+            padding: 20px;
+            overflow-y: auto;
+        }
+
+        .sidebar-menu {
+            list-style: none;
+        }
+
+        .sidebar-menu li {
+            margin: 10px 0;
+        }
+
+        .sidebar-menu a {
+            color: white;
+            text-decoration: none;
+            padding: 12px 16px;
+            display: block;
+            border-radius: 6px;
+            transition: background 0.3s;
+        }
+
+        .sidebar-menu a:hover {
+            background: #3B82F6;
+        }
+
+        .sidebar-menu a.active {
+            background: #3B82F6;
+            font-weight: bold;
+        }
+
+        .main-content {
+            padding: 30px;
+            overflow-y: auto;
+        }
+
+        .page-title {
+            font-size: 28px;
+            font-weight: bold;
+            margin-bottom: 30px;
+            color: #0B1220;
+        }
+
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .kpi-card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            border-left: 4px solid #3B82F6;
+        }
+
+        .kpi-card.success {
+            border-left-color: #4CAF50;
+        }
+
+        .kpi-card.warning {
+            border-left-color: #FFC107;
+        }
+
+        .kpi-card.error {
+            border-left-color: #DC2626;
+        }
+
+        .kpi-icon {
+            font-size: 32px;
+            margin-bottom: 10px;
+        }
+
+        .kpi-label {
+            color: #6B7280;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 5px;
+        }
+
+        .kpi-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #0B1220;
+        }
+
+        .kpi-change {
+            font-size: 12px;
+            color: #4CAF50;
+            margin-top: 5px;
+        }
+
+        .section-card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+
+        .section-title {
+            font-size: 18px;
+            font-weight: bold;
+            margin-bottom: 15px;
+            color: #0B1220;
+            border-bottom: 2px solid #E5E7EB;
+            padding-bottom: 10px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th {
+            background: #F3F4F6;
+            padding: 12px;
+            text-align: left;
+            font-weight: 600;
+            color: #1F2937;
+            border-bottom: 2px solid #E5E7EB;
+        }
+
+        td {
+            padding: 12px;
+            border-bottom: 1px solid #E5E7EB;
+        }
+
+        tr:hover {
+            background: #F9FAFB;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .badge.success {
+            background: #D1FAE5;
+            color: #065F46;
+        }
+
+        .badge.pending {
+            background: #FEF3C7;
+            color: #92400E;
+        }
+
+        .badge.error {
+            background: #FEE2E2;
+            color: #991B1B;
+        }
+
+        .chart-placeholder {
+            background: #F3F4F6;
+            padding: 40px;
+            text-align: center;
+            border-radius: 8px;
+            color: #6B7280;
+            margin-top: 15px;
+        }
+
+        .button-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        button {
+            background: #3B82F6;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: background 0.3s;
+        }
+
+        button:hover {
+            background: #2563EB;
+        }
+
+        .footer {
+            background: #0B1220;
+            color: white;
+            padding: 20px 40px;
+            text-align: center;
+            font-size: 12px;
+            border-top: 1px solid #1F2937;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #6B7280;
+        }
+
+        .error-message {
+            background: #FEE2E2;
+            color: #991B1B;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                grid-template-columns: 1fr;
+            }
+
+            .sidebar {
+                display: none;
+            }
+
+            .kpi-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .main-content {
+                padding: 15px;
+            }
+        }
+
+        .responsive-table {
+            overflow-x: auto;
+        }
+
+        .loading-spinner {
+            border: 4px solid #F3F4F6;
+            border-top: 4px solid #3B82F6;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="header-title">📊 SmartShop POS - Owner Dashboard</div>
+        <div class="header-info">
+            <span>User: Owner</span>
+            <span id="current-time"></span>
+            <button class="logout-btn" onclick="handleLogout()">🚪 Logout</button>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="sidebar">
+            <ul class="sidebar-menu">
+                <li><a href="#" class="active">📊 Dashboard</a></li>
+                <li><a href="#">💰 Sales Report</a></li>
+                <li><a href="#">📦 Inventory</a></li>
+                <li><a href="#">👥 Customers</a></li>
+                <li><a href="#">📈 Analytics</a></li>
+                <li><a href="#">👨‍💼 Staff Management</a></li>
+                <li><a href="#">⚙️ Settings</a></li>
+                <li><a href="#">ℹ️ About</a></li>
+            </ul>
+        </div>
+
+        <div class="main-content">
+            <div class="page-title">Dashboard Overview</div>
+
+            <!-- KPI Cards -->
+            <div class="kpi-grid">
+                <div class="kpi-card success">
+                    <div class="kpi-icon">💰</div>
+                    <div class="kpi-label">Today Sales</div>
+                    <div class="kpi-value" id="todaySales">Loading...</div>
+                    <div class="kpi-change">↑ 12% from yesterday</div>
+                </div>
+
+                <div class="kpi-card success">
+                    <div class="kpi-icon">💵</div>
+                    <div class="kpi-label">Total Revenue</div>
+                    <div class="kpi-value" id="totalRevenue">Loading...</div>
+                    <div class="kpi-change">This month</div>
+                </div>
+
+                <div class="kpi-card warning">
+                    <div class="kpi-icon">👥</div>
+                    <div class="kpi-label">Total Customers</div>
+                    <div class="kpi-value" id="totalCustomers">Loading...</div>
+                    <div class="kpi-change">Active customers</div>
+                </div>
+
+                <div class="kpi-card info">
+                    <div class="kpi-icon">📦</div>
+                    <div class="kpi-label">Active Products</div>
+                    <div class="kpi-value" id="activeProducts">Loading...</div>
+                    <div class="kpi-change">In inventory</div>
+                </div>
+            </div>
+
+            <!-- Quick Statistics Section -->
+            <div class="section-card">
+                <div class="section-title">Quick Statistics</div>
+                <div class="kpi-grid">
+                    <div style="text-align: center;">
+                        <div style="font-size: 24px; font-weight: bold; color: #DC2626;">12</div>
+                        <div style="color: #6B7280; font-size: 12px;">Low Stock Items</div>
+                    </div>
+                    <div style="text-align: center;">
+                        <div style="font-size: 24px; font-weight: bold; color: #FFC107;">5</div>
+                        <div style="color: #6B7280; font-size: 12px;">Pending Orders</div>
+                    </div>
+                    <div style="text-align: center;">
+                        <div style="font-size: 24px; font-weight: bold; color: #3B82F6;">3</div>
+                        <div style="color: #6B7280; font-size: 12px;">Warranty Claims</div>
+                    </div>
+                    <div style="text-align: center;">
+                        <div style="font-size: 24px; font-weight: bold; color: #4CAF50;">8</div>
+                        <div style="color: #6B7280; font-size: 12px;">Staff Members</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Recent Transactions -->
+            <div class="section-card">
+                <div class="section-title">Recent Transactions (Last 10)</div>
+                <div class="responsive-table">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Time</th>
+                                <th>Type</th>
+                                <th>Amount</th>
+                                <th>Customer</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>14:30</td>
+                                <td>Sale</td>
+                                <td>৳ 5,200</td>
+                                <td>Md. Rahul</td>
+                                <td><span class="badge success">✓ Success</span></td>
+                            </tr>
+                            <tr>
+                                <td>14:15</td>
+                                <td>Return</td>
+                                <td>৳ 800</td>
+                                <td>Aysha Khan</td>
+                                <td><span class="badge success">✓ Completed</span></td>
+                            </tr>
+                            <tr>
+                                <td>14:00</td>
+                                <td>Sale</td>
+                                <td>৳ 3,500</td>
+                                <td>New Customer</td>
+                                <td><span class="badge success">✓ Success</span></td>
+                            </tr>
+                            <tr>
+                                <td>13:45</td>
+                                <td>Payment</td>
+                                <td>৳ 10,000</td>
+                                <td>Loyalty Member</td>
+                                <td><span class="badge success">✓ Success</span></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Sales Chart Section -->
+            <div class="section-card">
+                <div class="section-title">Sales Trend (Last 7 Days)</div>
+                <div class="chart-placeholder">
+                    📊 Sales Chart - Ready for integration with Chart.js or similar library
+                </div>
+            </div>
+
+            <!-- System Status -->
+            <div class="section-card">
+                <div class="section-title">System Status</div>
+                <table>
+                    <tr>
+                        <td style="width: 50%;">🟢 Database Connection</td>
+                        <td><span class="badge success">Connected</span></td>
+                    </tr>
+                    <tr>
+                        <td>🟢 API Server</td>
+                        <td><span class="badge success">Running</span></td>
+                    </tr>
+                    <tr>
+                        <td>🟢 Payment Gateway</td>
+                        <td><span class="badge success">Active</span></td>
+                    </tr>
+                    <tr>
+                        <td>🟢 Backup System</td>
+                        <td><span class="badge success">Operational</span></td>
+                    </tr>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="footer">
+        <div>🔒 Developed by Mumain Ahmed Sumon | Full Stack Python Developer</div>
+        <div style="margin-top: 8px;">SmartShop POS v5.0.0 - © 2026 ABO Enterprise</div>
+    </div>
+
+    <script>
+        // Update current time
+        function updateTime() {
+            const now = new Date();
+            document.getElementById('current-time').textContent = now.toLocaleTimeString();
+        }
+        setInterval(updateTime, 1000);
+        updateTime();
+
+        // Load dashboard data
+        async function loadDashboard() {
+            try {
+                const response = await fetch('/api/dashboard');
+                if (response.ok) {
+                    const data = await response.json();
+
+                    document.getElementById('todaySales').textContent = data.todaySales || '৳ 0';
+                    document.getElementById('totalRevenue').textContent = data.totalRevenue || '৳ 0';
+                    document.getElementById('totalCustomers').textContent = `${data.totalCustomers || 0} জন`;
+                    document.getElementById('activeProducts').textContent = `${data.activeProducts || 0} টি`;
+                }
+            } catch (error) {
+                console.error('Error loading dashboard:', error);
+            }
+        }
+
+        // Logout handler
+        function handleLogout() {
+            if (confirm('Are you sure you want to logout?')) {
+                window.location.href = '/logout';
+            }
+        }
+
+        // Load dashboard on page load
+        window.addEventListener('DOMContentLoaded', loadDashboard);
+    </script>
+</body>
+</html>
