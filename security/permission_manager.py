@@ -1,18 +1,28 @@
 """
-SmartShop POS - Permission & Access Control System
+SmartShop POS - Permission & Access Control System (Step 4)
 ব্যবহারকারী অনুমতি এবং অ্যাক্সেস নিয়ন্ত্রণ ব্যবস্থাপনা
+
+Canonical roles: Admin, Manager, Cashier, Inventory, Service, Viewer
+(legacy Owner/Staff kept).  This enum view stays in sync with the
+permissions-as-data matrix in auth.permissions: string permission checks
+are canonicalised through the same alias map, and custom role names are
+resolved from auth.permissions (DB-backed) when given as strings.
 """
 
+import functools
 from enum import Enum
-from typing import Dict, List, Set, Optional
-from datetime import datetime
+from typing import Dict, List, Optional, Set, Union
+
 
 class UserRole(Enum):
     """User roles in the system"""
-    OWNER = "owner"
+    ADMIN = "admin"
+    OWNER = "owner"      # legacy alias of Admin
     MANAGER = "manager"
-    STAFF = "staff"
     CASHIER = "cashier"
+    INVENTORY = "inventory"
+    SERVICE = "service"
+    STAFF = "staff"      # legacy
     VIEWER = "viewer"
 
 
@@ -23,12 +33,14 @@ class Permission(Enum):
     VIEW_ANALYTICS = "view_analytics"
     EXPORT_REPORTS = "export_reports"
 
-    # Products
+    # Products / stock
     VIEW_PRODUCTS = "view_products"
     ADD_PRODUCT = "add_product"
     EDIT_PRODUCT = "edit_product"
     DELETE_PRODUCT = "delete_product"
     MANAGE_INVENTORY = "manage_inventory"
+    VIEW_STOCK = "view_stock"
+    MANAGE_STOCK = "manage_stock"
 
     # Sales
     CREATE_SALE = "create_sale"
@@ -47,14 +59,25 @@ class Permission(Enum):
     VIEW_PAYMENTS = "view_payments"
     REFUND_PAYMENT = "refund_payment"
 
-    # Staff
+    # Service / repair
+    VIEW_SERVICE = "view_service"
+    CREATE_SERVICE = "create_service"
+    UPDATE_SERVICE = "update_service"
+    DELETE_SERVICE = "delete_service"
+    MANAGE_SERVICE = "manage_service"
+
+    # Staff / roles
     MANAGE_STAFF = "manage_staff"
     VIEW_STAFF = "view_staff"
     EDIT_STAFF = "edit_staff"
+    MANAGE_USERS = "manage_users"
+    MANAGE_ROLES = "manage_roles"
+    VIEW_ROLES = "view_roles"
 
     # Settings
     VIEW_SETTINGS = "view_settings"
     EDIT_SETTINGS = "edit_settings"
+    MANAGE_SETTINGS = "manage_settings"
     MANAGE_SYSTEM_SETTINGS = "manage_system_settings"
 
     # Security
@@ -67,6 +90,7 @@ class Permission(Enum):
     VIEW_INVENTORY_REPORT = "view_inventory_report"
     VIEW_CUSTOMER_REPORT = "view_customer_report"
     VIEW_FINANCIAL_REPORT = "view_financial_report"
+    VIEW_PROFIT_REPORT = "view_profit_report"
 
     # Expenses
     VIEW_EXPENSES = "view_expenses"
@@ -79,309 +103,361 @@ class Permission(Enum):
     MODIFY_DEVELOPER_INFO = "modify_developer_info"  # DENIED
 
 
-class PermissionManager:
-    """
-    Permission management system
-    অনুমতি ব্যবস্থাপনা সিস্টেম
-    """
+def _canonical(name) -> str:
+    try:
+        from auth.permissions import canonical_permission
+        return canonical_permission(name)
+    except Exception:
+        return str(getattr(name, 'value', name) or '')
 
-    # Role-based permission mapping
+
+def _normalize_role(role) -> Optional[UserRole]:
+    if isinstance(role, UserRole):
+        return role
+    text = str(role or '').strip().lower()
+    for member in UserRole:
+        if member.value == text or member.name.lower() == text:
+            return member
+    return None
+
+
+_ADMIN_PERMISSIONS = [
+    Permission.VIEW_DASHBOARD, Permission.VIEW_ANALYTICS,
+    Permission.EXPORT_REPORTS,
+    Permission.VIEW_PRODUCTS, Permission.ADD_PRODUCT, Permission.EDIT_PRODUCT,
+    Permission.DELETE_PRODUCT, Permission.MANAGE_INVENTORY,
+    Permission.VIEW_STOCK, Permission.MANAGE_STOCK,
+    Permission.CREATE_SALE, Permission.VIEW_SALES, Permission.EDIT_SALE,
+    Permission.REFUND_SALE,
+    Permission.VIEW_CUSTOMERS, Permission.ADD_CUSTOMER,
+    Permission.EDIT_CUSTOMER, Permission.DELETE_CUSTOMER,
+    Permission.PROCESS_PAYMENT, Permission.VIEW_PAYMENTS,
+    Permission.REFUND_PAYMENT,
+    Permission.VIEW_SERVICE, Permission.CREATE_SERVICE,
+    Permission.UPDATE_SERVICE, Permission.DELETE_SERVICE,
+    Permission.MANAGE_SERVICE,
+    Permission.MANAGE_STAFF, Permission.VIEW_STAFF, Permission.EDIT_STAFF,
+    Permission.MANAGE_USERS, Permission.MANAGE_ROLES, Permission.VIEW_ROLES,
+    Permission.VIEW_SETTINGS, Permission.EDIT_SETTINGS,
+    Permission.MANAGE_SETTINGS, Permission.MANAGE_SYSTEM_SETTINGS,
+    Permission.CHANGE_PASSWORD, Permission.VIEW_AUDIT_LOG,
+    Permission.MANAGE_SECURITY,
+    Permission.VIEW_SALES_REPORT, Permission.VIEW_INVENTORY_REPORT,
+    Permission.VIEW_CUSTOMER_REPORT, Permission.VIEW_FINANCIAL_REPORT,
+    Permission.VIEW_PROFIT_REPORT,
+    Permission.VIEW_EXPENSES, Permission.ADD_EXPENSE, Permission.EDIT_EXPENSE,
+    Permission.DELETE_EXPENSE,
+    Permission.VIEW_DEVELOPER_INFO,  # Can VIEW but NOT MODIFY
+]
+
+
+class PermissionManager:
+    """Permission management system / অনুমতি ব্যবস্থাপনা সিস্টেম"""
+
     ROLE_PERMISSIONS = {
-        UserRole.OWNER: [
-            # Full access to everything except developer info modification
-            Permission.VIEW_DASHBOARD,
-            Permission.VIEW_ANALYTICS,
-            Permission.EXPORT_REPORTS,
-            Permission.VIEW_PRODUCTS,
-            Permission.ADD_PRODUCT,
-            Permission.EDIT_PRODUCT,
-            Permission.DELETE_PRODUCT,
-            Permission.MANAGE_INVENTORY,
-            Permission.CREATE_SALE,
-            Permission.VIEW_SALES,
-            Permission.EDIT_SALE,
-            Permission.REFUND_SALE,
-            Permission.VIEW_CUSTOMERS,
-            Permission.ADD_CUSTOMER,
-            Permission.EDIT_CUSTOMER,
-            Permission.DELETE_CUSTOMER,
-            Permission.PROCESS_PAYMENT,
-            Permission.VIEW_PAYMENTS,
-            Permission.REFUND_PAYMENT,
-            Permission.MANAGE_STAFF,
-            Permission.VIEW_STAFF,
-            Permission.EDIT_STAFF,
-            Permission.VIEW_SETTINGS,
-            Permission.EDIT_SETTINGS,
-            Permission.MANAGE_SYSTEM_SETTINGS,
-            Permission.CHANGE_PASSWORD,
-            Permission.VIEW_AUDIT_LOG,
-            Permission.MANAGE_SECURITY,
-            Permission.VIEW_SALES_REPORT,
-            Permission.VIEW_INVENTORY_REPORT,
-            Permission.VIEW_CUSTOMER_REPORT,
-            Permission.VIEW_FINANCIAL_REPORT,
-            Permission.VIEW_EXPENSES,
-            Permission.ADD_EXPENSE,
-            Permission.EDIT_EXPENSE,
-            Permission.DELETE_EXPENSE,
-            Permission.VIEW_DEVELOPER_INFO,  # Can VIEW but NOT MODIFY
-        ],
+        UserRole.ADMIN: list(_ADMIN_PERMISSIONS),
+        UserRole.OWNER: list(_ADMIN_PERMISSIONS),
 
         UserRole.MANAGER: [
-            # Can view and manage most things
-            Permission.VIEW_DASHBOARD,
-            Permission.VIEW_ANALYTICS,
-            Permission.VIEW_PRODUCTS,
-            Permission.EDIT_PRODUCT,
-            Permission.MANAGE_INVENTORY,
-            Permission.CREATE_SALE,
-            Permission.VIEW_SALES,
-            Permission.VIEW_CUSTOMERS,
-            Permission.ADD_CUSTOMER,
+            Permission.VIEW_DASHBOARD, Permission.VIEW_ANALYTICS,
+            Permission.EXPORT_REPORTS,
+            Permission.VIEW_PRODUCTS, Permission.ADD_PRODUCT,
+            Permission.EDIT_PRODUCT, Permission.MANAGE_INVENTORY,
+            Permission.VIEW_STOCK, Permission.MANAGE_STOCK,
+            Permission.CREATE_SALE, Permission.VIEW_SALES, Permission.EDIT_SALE,
+            Permission.REFUND_SALE,
+            Permission.VIEW_CUSTOMERS, Permission.ADD_CUSTOMER,
             Permission.EDIT_CUSTOMER,
-            Permission.PROCESS_PAYMENT,
-            Permission.VIEW_PAYMENTS,
-            Permission.VIEW_STAFF,
+            Permission.PROCESS_PAYMENT, Permission.VIEW_PAYMENTS,
+            Permission.VIEW_SERVICE, Permission.CREATE_SERVICE,
+            Permission.UPDATE_SERVICE, Permission.DELETE_SERVICE,
+            Permission.MANAGE_SERVICE,
+            Permission.VIEW_STAFF, Permission.VIEW_ROLES,
             Permission.VIEW_SETTINGS,
-            Permission.CHANGE_PASSWORD,
-            Permission.VIEW_AUDIT_LOG,
-            Permission.VIEW_SALES_REPORT,
-            Permission.VIEW_INVENTORY_REPORT,
-            Permission.VIEW_CUSTOMER_REPORT,
-            Permission.VIEW_EXPENSES,
-            Permission.ADD_EXPENSE,
+            Permission.CHANGE_PASSWORD, Permission.VIEW_AUDIT_LOG,
+            Permission.VIEW_SALES_REPORT, Permission.VIEW_INVENTORY_REPORT,
+            Permission.VIEW_CUSTOMER_REPORT, Permission.VIEW_FINANCIAL_REPORT,
+            Permission.VIEW_PROFIT_REPORT,
+            Permission.VIEW_EXPENSES, Permission.ADD_EXPENSE,
             Permission.EDIT_EXPENSE,
-            Permission.VIEW_DEVELOPER_INFO,
-        ],
-
-        UserRole.STAFF: [
-            # Limited access
-            Permission.VIEW_DASHBOARD,
-            Permission.VIEW_PRODUCTS,
-            Permission.CREATE_SALE,
-            Permission.VIEW_SALES,
-            Permission.VIEW_CUSTOMERS,
-            Permission.ADD_CUSTOMER,
-            Permission.PROCESS_PAYMENT,
-            Permission.CHANGE_PASSWORD,
             Permission.VIEW_DEVELOPER_INFO,
         ],
 
         UserRole.CASHIER: [
-            # Only POS-related
-            Permission.VIEW_PRODUCTS,
-            Permission.CREATE_SALE,
-            Permission.PROCESS_PAYMENT,
+            # POS only: no settings, no profit/financial reports.
+            Permission.VIEW_DASHBOARD,
+            Permission.VIEW_PRODUCTS, Permission.VIEW_STOCK,
+            Permission.CREATE_SALE, Permission.VIEW_SALES,
+            Permission.VIEW_CUSTOMERS, Permission.ADD_CUSTOMER,
+            Permission.EDIT_CUSTOMER,
+            Permission.PROCESS_PAYMENT, Permission.VIEW_SERVICE,
+            Permission.CHANGE_PASSWORD,
+            Permission.VIEW_DEVELOPER_INFO,
+        ],
+
+        UserRole.INVENTORY: [
+            Permission.VIEW_DASHBOARD,
+            Permission.VIEW_PRODUCTS, Permission.ADD_PRODUCT,
+            Permission.EDIT_PRODUCT, Permission.MANAGE_INVENTORY,
+            Permission.VIEW_STOCK, Permission.MANAGE_STOCK,
+            Permission.VIEW_SALES, Permission.VIEW_CUSTOMERS,
+            Permission.VIEW_INVENTORY_REPORT,
+            Permission.CHANGE_PASSWORD,
+            Permission.VIEW_DEVELOPER_INFO,
+        ],
+
+        UserRole.SERVICE: [
+            Permission.VIEW_DASHBOARD,
+            Permission.VIEW_PRODUCTS, Permission.VIEW_STOCK,
             Permission.VIEW_CUSTOMERS,
+            Permission.VIEW_SERVICE, Permission.CREATE_SERVICE,
+            Permission.UPDATE_SERVICE, Permission.DELETE_SERVICE,
+            Permission.MANAGE_SERVICE,
+            Permission.CHANGE_PASSWORD,
+            Permission.VIEW_DEVELOPER_INFO,
+        ],
+
+        UserRole.STAFF: [
+            Permission.VIEW_DASHBOARD,
+            Permission.VIEW_PRODUCTS, Permission.VIEW_STOCK,
+            Permission.CREATE_SALE, Permission.VIEW_SALES,
+            Permission.VIEW_CUSTOMERS, Permission.ADD_CUSTOMER,
+            Permission.PROCESS_PAYMENT,
             Permission.CHANGE_PASSWORD,
             Permission.VIEW_DEVELOPER_INFO,
         ],
 
         UserRole.VIEWER: [
-            # Read-only access
+            # Read-only access (own password change aside).
             Permission.VIEW_DASHBOARD,
-            Permission.VIEW_PRODUCTS,
+            Permission.VIEW_PRODUCTS, Permission.VIEW_STOCK,
             Permission.VIEW_SALES,
             Permission.VIEW_CUSTOMERS,
+            Permission.VIEW_SERVICE,
             Permission.VIEW_SALES_REPORT,
             Permission.CHANGE_PASSWORD,
             Permission.VIEW_DEVELOPER_INFO,
         ],
     }
 
-    # PERMANENTLY LOCKED PERMISSIONS
     LOCKED_PERMISSIONS = {
-        Permission.MODIFY_DEVELOPER_INFO,  # Developer info cannot be modified from UI
+        Permission.MODIFY_DEVELOPER_INFO,  # Developer info cannot be modified
     }
 
-    def __init__(self, user_role: UserRole):
-        """Initialize permission manager for a user"""
-        self.user_role = user_role
-        self.permissions = set(self.ROLE_PERMISSIONS.get(user_role, []))
+    def __init__(self, user_role: Union[UserRole, str]):
+        """Accept a UserRole, a canonical role name, or a custom role name."""
+        normalized = _normalize_role(user_role)
+        self.user_role = normalized if normalized is not None else str(user_role)
+        self._custom_permission_names: Set[str] = set()
+        if normalized is not None:
+            self.permissions = set(self.ROLE_PERMISSIONS.get(normalized, []))
+        else:
+            # Custom role: permissions are data in auth.permissions / DB.
+            self.permissions = set()
+            try:
+                from auth.permissions import get_permission_manager
+                names = get_permission_manager().get_role_permissions(str(user_role))
+            except Exception:
+                names = []
+            self._custom_permission_names = {_canonical(n) for n in names}
+            for name in names:
+                for member in Permission:
+                    if _canonical(member.value) == _canonical(name):
+                        self.permissions.add(member)
 
-    def has_permission(self, permission: Permission) -> bool:
-        """
-        Check if user has a specific permission
-        ব্যবহারকারীর কাছে নির্দিষ্ট অনুমতি আছে কি না তা পরীক্ষা করুন
-        """
-        # Permanently locked permissions always return False
-        if permission in self.LOCKED_PERMISSIONS:
+    def has_permission(self, permission: Union[Permission, str]) -> bool:
+        """Check if user has a specific permission (enum or string name)."""
+        if isinstance(permission, Permission) and permission in self.LOCKED_PERMISSIONS:
             return False
+        canonical = _canonical(permission)
+        if canonical == 'modify_developer_info':
+            return False
+        if canonical == 'change_password':
+            return True
+        if canonical in self._custom_permission_names:
+            return True
+        granted = {_canonical(p.value) for p in self.permissions}
+        # view_report is the auth-side umbrella for report viewing.
+        if canonical == 'view_report':
+            return bool(granted & {'view_sales_report', 'view_inventory_report',
+                                   'view_customer_report', 'view_analytics'})
+        return canonical in granted
 
-        return permission in self.permissions
-
-    def has_any_permission(self, permissions: List[Permission]) -> bool:
-        """Check if user has any of the listed permissions"""
+    def has_any_permission(self, permissions: List) -> bool:
         return any(self.has_permission(p) for p in permissions)
 
-    def has_all_permissions(self, permissions: List[Permission]) -> bool:
-        """Check if user has all of the listed permissions"""
+    def has_all_permissions(self, permissions: List) -> bool:
         return all(self.has_permission(p) for p in permissions)
 
     def get_permissions(self) -> Set[Permission]:
-        """Get all permissions for this user"""
         return self.permissions.copy()
 
     def get_permission_names(self) -> List[str]:
-        """Get permission names as strings"""
-        return [p.value for p in self.permissions]
+        names = {p.value for p in self.permissions}
+        names |= self._custom_permission_names
+        return sorted(names)
 
     @staticmethod
-    def get_role_permissions(role: UserRole) -> Set[Permission]:
-        """Get all permissions for a role"""
-        return set(PermissionManager.ROLE_PERMISSIONS.get(role, []))
+    def get_role_permissions(role) -> Set[Permission]:
+        normalized = _normalize_role(role)
+        if normalized is None:
+            return set(PermissionManager(str(role)).permissions)
+        return set(PermissionManager.ROLE_PERMISSIONS.get(normalized, []))
 
     @staticmethod
     def get_available_roles() -> List[Dict]:
-        """Get list of available user roles"""
         return [
-            {
-                "name": UserRole.OWNER.value,
-                "label": "Owner",
-                "description": "Full system access (except developer info modification)",
-                "icon": "👑"
-            },
-            {
-                "name": UserRole.MANAGER.value,
-                "label": "Manager",
-                "description": "Can manage most business operations",
-                "icon": "👤"
-            },
-            {
-                "name": UserRole.STAFF.value,
-                "label": "Staff",
-                "description": "Can handle sales and customer interactions",
-                "icon": "💼"
-            },
-            {
-                "name": UserRole.CASHIER.value,
-                "label": "Cashier",
-                "description": "Can only process POS and payments",
-                "icon": "💳"
-            },
-            {
-                "name": UserRole.VIEWER.value,
-                "label": "Viewer",
-                "description": "Read-only access to dashboard and reports",
-                "icon": "👁️"
-            },
+            {"name": UserRole.ADMIN.value, "label": "Admin",
+             "description": "Full system access (except developer info modification)",
+             "icon": "👑"},
+            {"name": UserRole.OWNER.value, "label": "Owner",
+             "description": "Full system access (except developer info modification)",
+             "icon": "👑"},
+            {"name": UserRole.MANAGER.value, "label": "Manager",
+             "description": "Can manage most business operations", "icon": "👤"},
+            {"name": UserRole.CASHIER.value, "label": "Cashier",
+             "description": "Can only process POS and payments", "icon": "💳"},
+            {"name": UserRole.INVENTORY.value, "label": "Inventory",
+             "description": "Products and stock", "icon": "📦"},
+            {"name": UserRole.SERVICE.value, "label": "Service",
+             "description": "Service/repair jobs and warranty", "icon": "🔧"},
+            {"name": UserRole.STAFF.value, "label": "Staff",
+             "description": "Can handle sales and customer interactions", "icon": "💼"},
+            {"name": UserRole.VIEWER.value, "label": "Viewer",
+             "description": "Read-only access to dashboard and reports", "icon": "👁️"},
         ]
 
     def to_dict(self) -> Dict:
-        """Convert to dictionary"""
+        role_value = (self.user_role.value if isinstance(self.user_role, UserRole)
+                      else str(self.user_role))
         return {
-            "role": self.user_role.value,
+            "role": role_value,
             "permissions": self.get_permission_names(),
-            "permission_count": len(self.permissions)
+            "permission_count": len(self.get_permission_names()),
         }
 
 
 class FeatureAccess:
-    """
-    Feature-based access control
-    বৈশিষ্ট্য-ভিত্তিক অ্যাক্সেস নিয়ন্ত্রণ
-    """
+    """Feature-based access control / বৈশিষ্ট্য-ভিত্তিক অ্যাক্সেস নিয়ন্ত্রণ"""
 
     FEATURES = {
         "dashboard": {
-            "label": "Dashboard",
-            "icon": "📊",
-            "required_roles": [UserRole.OWNER, UserRole.MANAGER, UserRole.VIEWER],
-            "min_permission_level": 1
+            "label": "Dashboard", "icon": "📊",
+            "required_roles": [UserRole.ADMIN, UserRole.OWNER, UserRole.MANAGER,
+                               UserRole.CASHIER, UserRole.INVENTORY,
+                               UserRole.SERVICE, UserRole.STAFF, UserRole.VIEWER],
+            "min_permission_level": 1,
         },
         "pos": {
-            "label": "Point of Sale",
-            "icon": "💰",
-            "required_roles": [UserRole.OWNER, UserRole.MANAGER, UserRole.STAFF, UserRole.CASHIER],
-            "min_permission_level": 2
+            "label": "Point of Sale", "icon": "💰",
+            "required_roles": [UserRole.ADMIN, UserRole.OWNER, UserRole.MANAGER,
+                               UserRole.STAFF, UserRole.CASHIER],
+            "min_permission_level": 2,
         },
         "products": {
-            "label": "Product Management",
-            "icon": "📦",
-            "required_roles": [UserRole.OWNER, UserRole.MANAGER, UserRole.STAFF],
-            "min_permission_level": 2
+            "label": "Product Management", "icon": "📦",
+            "required_roles": [UserRole.ADMIN, UserRole.OWNER, UserRole.MANAGER,
+                               UserRole.INVENTORY, UserRole.STAFF],
+            "min_permission_level": 2,
+        },
+        "inventory": {
+            "label": "Inventory / Stock", "icon": "🏬",
+            "required_roles": [UserRole.ADMIN, UserRole.OWNER, UserRole.MANAGER,
+                               UserRole.INVENTORY],
+            "min_permission_level": 2,
+        },
+        "service": {
+            "label": "Service / Repair", "icon": "🔧",
+            "required_roles": [UserRole.ADMIN, UserRole.OWNER, UserRole.MANAGER,
+                               UserRole.SERVICE],
+            "min_permission_level": 2,
         },
         "customers": {
-            "label": "Customer Management",
-            "icon": "👥",
-            "required_roles": [UserRole.OWNER, UserRole.MANAGER, UserRole.STAFF, UserRole.VIEWER],
-            "min_permission_level": 1
+            "label": "Customer Management", "icon": "👥",
+            "required_roles": [UserRole.ADMIN, UserRole.OWNER, UserRole.MANAGER,
+                               UserRole.CASHIER, UserRole.STAFF, UserRole.VIEWER],
+            "min_permission_level": 1,
         },
         "reports": {
-            "label": "Reports & Analytics",
-            "icon": "📈",
-            "required_roles": [UserRole.OWNER, UserRole.MANAGER, UserRole.VIEWER],
-            "min_permission_level": 1
+            "label": "Reports & Analytics", "icon": "📈",
+            "required_roles": [UserRole.ADMIN, UserRole.OWNER, UserRole.MANAGER,
+                               UserRole.VIEWER],
+            "min_permission_level": 1,
         },
         "settings": {
-            "label": "Settings",
-            "icon": "⚙️",
-            "required_roles": [UserRole.OWNER, UserRole.MANAGER],
-            "min_permission_level": 3
+            "label": "Settings", "icon": "⚙️",
+            "required_roles": [UserRole.ADMIN, UserRole.OWNER],
+            "min_permission_level": 3,
         },
         "staff": {
-            "label": "Staff Management",
-            "icon": "👨‍💼",
-            "required_roles": [UserRole.OWNER, UserRole.MANAGER],
-            "min_permission_level": 3
+            "label": "Staff Management", "icon": "👨‍💼",
+            "required_roles": [UserRole.ADMIN, UserRole.OWNER, UserRole.MANAGER],
+            "min_permission_level": 3,
         },
         "security": {
-            "label": "Security & Audit",
-            "icon": "🔒",
-            "required_roles": [UserRole.OWNER, UserRole.MANAGER],
-            "min_permission_level": 3
+            "label": "Security & Audit", "icon": "🔒",
+            "required_roles": [UserRole.ADMIN, UserRole.OWNER],
+            "min_permission_level": 3,
         },
     }
 
     @staticmethod
-    def can_access_feature(user_role: UserRole, feature_name: str) -> bool:
-        """Check if user can access a feature"""
+    def can_access_feature(user_role, feature_name: str) -> bool:
         feature = FeatureAccess.FEATURES.get(feature_name)
         if not feature:
             return False
-        return user_role in feature["required_roles"]
+        normalized = _normalize_role(user_role)
+        if normalized is None:
+            return False
+        # Admin and legacy Owner are the same level.
+        if normalized in (UserRole.ADMIN, UserRole.OWNER):
+            return bool({UserRole.ADMIN, UserRole.OWNER}
+                        & set(feature["required_roles"]))
+        return normalized in feature["required_roles"]
 
     @staticmethod
-    def get_accessible_features(user_role: UserRole) -> List[Dict]:
-        """Get list of features accessible to user"""
+    def get_accessible_features(user_role) -> List[Dict]:
         accessible = []
         for feature_name, feature_info in FeatureAccess.FEATURES.items():
-            if user_role in feature_info["required_roles"]:
+            if FeatureAccess.can_access_feature(user_role, feature_name):
                 accessible.append({
                     "name": feature_name,
                     "label": feature_info["label"],
-                    "icon": feature_info["icon"]
+                    "icon": feature_info["icon"],
                 })
         return accessible
 
     @staticmethod
-    def audit_developer_access(user_role: UserRole) -> Dict:
-        """Audit access to developer information"""
+    def audit_developer_access(user_role) -> Dict:
+        normalized = _normalize_role(user_role)
         return {
-            "user_role": user_role.value,
-            "can_view_developer_info": user_role in [
-                UserRole.OWNER,
-                UserRole.MANAGER,
-                UserRole.STAFF,
-                UserRole.CASHIER,
-                UserRole.VIEWER
-            ],
+            "user_role": normalized.value if normalized else str(user_role),
+            "can_view_developer_info": normalized in list(UserRole),
             "can_modify_developer_info": False,  # ALWAYS False - LOCKED
             "developer_info_locked": True,
-            "lock_status": "PERMANENT - Cannot be overridden"
+            "lock_status": "PERMANENT - Cannot be overridden",
         }
 
 
-def check_permission_required(permission: Permission):
-    """
-    Decorator to check if user has permission
-    ব্যবহারকারীর অনুমতি আছে কি না তা পরীক্ষা করার জন্য ডেকোরেটর
+def check_permission_required(permission):
+    """Decorator enforcing a permission for the currently logged-in employee.
+
+    Raises PermissionError when nobody is logged in, the session is locked,
+    a first-login password change is pending, or the permission is missing.
     """
     def decorator(func):
+        @functools.wraps(func)
         def wrapper(*args, **kwargs):
-            # This would be used in UI to check permissions before allowing actions
-            # In real implementation, would check current user's permissions
+            from auth.login import get_login_manager
+            from auth.permissions import check_permission
+            login_manager = get_login_manager()
+            user = login_manager.get_current_user()
+            if not user or login_manager.is_session_locked():
+                raise PermissionError('Authentication required')
+            if user.get('must_change_password') and _canonical(permission) != 'change_password':
+                raise PermissionError('Password change required')
+            if not check_permission(user['id'], _canonical(permission)):
+                raise PermissionError(f"Permission denied: {permission}")
             return func(*args, **kwargs)
         return wrapper
     return decorator
@@ -390,29 +466,10 @@ def check_permission_required(permission: Permission):
 if __name__ == "__main__":
     print("🔐 Permission Manager - Access Control System")
     print("=" * 60)
-
-    # Test permissions for each role
     for role in UserRole:
         manager = PermissionManager(role)
         print(f"\n{role.value.upper()}")
         print(f"  Total Permissions: {len(manager.get_permissions())}")
         print(f"  Can modify developer info: {manager.has_permission(Permission.MODIFY_DEVELOPER_INFO)}")
         print(f"  Can view developer info: {manager.has_permission(Permission.VIEW_DEVELOPER_INFO)}")
-
-    # Test feature access
-    print("\n" + "=" * 60)
-    print("FEATURE ACCESS TEST")
-    for role in UserRole:
-        features = FeatureAccess.get_accessible_features(role)
-        print(f"\n{role.value}: {len(features)} features")
-        for feature in features[:3]:  # Show first 3
-            print(f"  ✓ {feature['label']}")
-
-    # Test developer access audit
-    print("\n" + "=" * 60)
-    print("DEVELOPER ACCESS AUDIT")
-    audit = FeatureAccess.audit_developer_access(UserRole.OWNER)
-    print(f"Owner can modify developer info: {audit['can_modify_developer_info']}")
-    print(f"Developer info lock status: {audit['lock_status']}")
-
     print("\n✅ Permission system working correctly!")

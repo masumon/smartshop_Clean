@@ -49,8 +49,8 @@ class QuotationsWindow:
             quotations = self.quotation_manager.get_all_quotations()
             for q in quotations:
                 self.tree.insert('', 'end', values=(q['id'], q.get('customer_name', 'N/A'), f"৳ {q['total_amount']:,.2f}", q['valid_until'], q['status'], q['created_at'][:10]))
-        except:
-            pass
+        except Exception as e:
+            messagebox.showerror("ত্রুটি", f"কোটেশন লোড করতে ব্যর্থ: {str(e)}")
     
     def add_quotation(self):
         AddQuotationWindow(self.window, callback=self.load_quotations)

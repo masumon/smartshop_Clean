@@ -411,7 +411,9 @@ class Theme:
         "background": Colors.BG_LIGHT,
         "surface": Colors.BG_LIGHTER,
         "text": Colors.TEXT_DARK,
-        "text_secondary": Colors.TEXT_MEDIUM
+        "text_secondary": Colors.TEXT_MEDIUM,
+        "sidebar": "#1e3a5f", "sidebar_text": "#ffffff",
+        "card_bg": Colors.BG_LIGHTER, "border": "#d3e0ee"
     }
 
     DARK = {
@@ -421,7 +423,9 @@ class Theme:
         "background": Colors.BG_DARKER,
         "surface": Colors.BG_DARK,
         "text": Colors.TEXT_WHITE,
-        "text_secondary": Colors.TEXT_LIGHT
+        "text_secondary": Colors.TEXT_LIGHT,
+        "sidebar": Colors.BG_DARKER, "sidebar_text": Colors.TEXT_WHITE,
+        "card_bg": Colors.BG_DARK, "border": "#374151"
     }
 
     PROFESSIONAL = {

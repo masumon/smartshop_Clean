@@ -1,0 +1,4 @@
+# Build-time only. NOT needed to run the app from source.
+# Install on the Windows PC that builds the .exe:
+#   pip install -r packaging\requirements-build.txt
+PyInstaller==6.11.1

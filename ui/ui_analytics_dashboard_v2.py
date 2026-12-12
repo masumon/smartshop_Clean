@@ -8,10 +8,12 @@ from datetime import datetime, timedelta
 import sys
 sys.path.insert(0, '.')
 
-import matplotlib.pyplot as plt
-from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
-from matplotlib.figure import Figure
-import numpy as np
+try:  # charting is optional; dashboard must still open without it
+    from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+    from matplotlib.figure import Figure
+except Exception:
+    FigureCanvasTkAgg = None
+    Figure = None
 
 from ui.ui_base_dashboard import BaseDashboard
 
@@ -25,10 +27,7 @@ class ProfessionalAnalyticsDashboard(BaseDashboard):
 
     def __init__(self, root, user_data=None):
         """Initialize analytics dashboard"""
-        user_data = user_data or {
-            'full_name': 'Admin User',
-            'role': 'Administrator'
-        }
+        user_data = user_data or {}  # no fake admin identity
 
         super().__init__(
             root,
@@ -37,7 +36,10 @@ class ProfessionalAnalyticsDashboard(BaseDashboard):
         )
 
     def get_colors(self):
-        """Override colors with light blue theme"""
+        """Light-blue identity; dark palette when dark mode is on."""
+        if getattr(self, 'theme_name', 'professional') == 'dark':
+            from ui.ui_theme import palette_for
+            return palette_for('dark')
         return {
             'sidebar': '#c9dff0',
             'sidebar_hover': '#b3d9f2',
@@ -63,15 +65,15 @@ class ProfessionalAnalyticsDashboard(BaseDashboard):
         user_info = tk.Frame(user_card, bg=self.COLORS['sidebar_hover'])
         user_info.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
 
-        user_name = self.user.get('full_name', 'Admin')[:15]
-        user_role = self.user.get('role', 'Administrator')[:20]
+        user_name = (self.user.get('full_name') or self.user.get('username') or '—')[:15]
+        user_role = str(self.user.get('role') or self.user.get('role_name') or '')[:20]
 
         tk.Label(
             user_info,
             text=f"Analytics: {user_name}",
             font=("Arial", 10, "bold"),
             bg=self.COLORS['sidebar_hover'],
-            fg="#1a1a1a"
+            fg=self.COLORS.get('sidebar_text', '#1a1a1a')
         ).pack(anchor="w")
 
         tk.Label(
@@ -79,7 +81,7 @@ class ProfessionalAnalyticsDashboard(BaseDashboard):
             text=user_role,
             font=("Arial", 8),
             bg=self.COLORS['sidebar_hover'],
-            fg="#666666"
+            fg=self.COLORS.get('text_light', '#666666')
         ).pack(anchor="w")
 
         # Menu
@@ -92,31 +94,32 @@ class ProfessionalAnalyticsDashboard(BaseDashboard):
         # Menu items for analytics
         menu_items = [
             ("Analytics", self.load_dashboard_data),
-            ("Sales Analytics", lambda: self.show_analytics("Sales")),
-            ("Product Analytics", lambda: self.show_analytics("Products")),
-            ("Customer Analytics", lambda: self.show_analytics("Customers")),
-            ("Revenue Trends", lambda: self.show_analytics("Revenue")),
+            ("Sales Analytics", lambda: self.open_section("Sales")),
+            ("Product Analytics", lambda: self.open_section("Products")),
+            ("Customer Analytics", lambda: self.open_section("Customers")),
+            ("Revenue Trends", lambda: self.open_section("Revenue")),
             ("Performance", lambda: self.show_analytics("Performance")),
-            ("Reports", lambda: self.show_analytics("Reports")),
-            ("Inventory", lambda: self.show_analytics("Inventory")),
-            ("Payments", lambda: self.show_analytics("Payments")),
+            ("Reports", lambda: self.open_section("Reports")),
+            ("Inventory", lambda: self.open_section("Inventory")),
+            ("Payments", lambda: self.open_section("Payments")),
         ]
 
+        from ui.ui_theme import menu_label
         for menu_text, command in menu_items:
             btn = tk.Button(
                 menu_frame,
-                text=menu_text,
+                text=menu_label(menu_text),
                 command=command,
                 font=("Arial", 11),
                 bg=self.COLORS['sidebar'],
-                fg="#1a1a1a",
+                fg=self.COLORS.get('sidebar_text', '#1a1a1a'),
                 anchor="w",
                 padx=15,
                 pady=12,
                 relief=tk.FLAT,
                 bd=0,
                 activebackground=self.COLORS['sidebar_hover'],
-                activeforeground="#1a1a1a",
+                activeforeground=self.COLORS.get('sidebar_text', '#1a1a1a'),
                 cursor="hand2"
             )
             btn.pack(fill=tk.X, padx=0, pady=2)
@@ -152,38 +155,59 @@ class ProfessionalAnalyticsDashboard(BaseDashboard):
         metrics_frame = tk.Frame(self.content_frame, bg=self.COLORS['main_bg'])
         metrics_frame.pack(fill=tk.X, padx=15, pady=10)
 
-        self.create_metric_card(metrics_frame, "Total Revenue", "৳ 0", self.COLORS['primary'])
-        self.create_metric_card(metrics_frame, "Avg Order", "৳ 0", self.COLORS['success'])
-        self.create_metric_card(metrics_frame, "Transactions", "0", self.COLORS['warning'])
-        self.create_metric_card(metrics_frame, "Growth", "0%", self.COLORS['info'])
+        revenue = self.safe_scalar("SELECT COALESCE(SUM(total_amount),0) FROM sales")
+        avg_order = self.safe_scalar("SELECT AVG(total_amount) FROM sales")
+        transactions = self.safe_scalar("SELECT COUNT(*) FROM sales")
+        self.create_metric_card(metrics_frame, "Total Revenue",
+                                self.fmt_metric(revenue, "৳ "), self.COLORS['primary'])
+        self.create_metric_card(metrics_frame, "Avg Order",
+                                self.fmt_metric(
+                                    round(avg_order, 2) if isinstance(avg_order, float) else avg_order,
+                                    "৳ "), self.COLORS['success'])
+        self.create_metric_card(metrics_frame, "Transactions",
+                                self.fmt_metric(transactions), self.COLORS['warning'])
+        # Growth has no honest source yet — pending, not a fake 0%
+        self.create_metric_card(metrics_frame, "Growth", "—", self.COLORS['info'])
 
         # Charts section
         def populate_charts(frame):
-            # Create sample chart
+            # Real last-7-days sales only; otherwise honest pending (no zero chart)
+            rows = None
+            try:
+                from db import get_db
+                fetch_all = getattr(get_db(), "fetch_all", None)
+                if callable(fetch_all):
+                    rows = fetch_all(
+                        "SELECT date(created_at) AS d, COALESCE(SUM(total_amount),0) AS t "
+                        "FROM sales WHERE created_at >= date('now','-6 days') "
+                        "GROUP BY date(created_at) ORDER BY d")
+            except Exception:
+                rows = None
+            if not rows or Figure is None or FigureCanvasTkAgg is None:
+                tk.Label(
+                    frame,
+                    text="সংযোগ বাকি / pending — চার্টের জন্য আসল বিক্রির তথ্য পাওয়া যায়নি।",
+                    font=("Arial", 11), fg=self.COLORS['text_light'],
+                    bg=self.COLORS['card_bg']
+                ).pack(pady=20)
+                return
             try:
                 fig = Figure(figsize=(8, 3), dpi=100)
                 ax = fig.add_subplot(111)
-
-                # Sample data
-                days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-                sales = [100, 150, 120, 180, 200, 220, 180]
-
+                days = [str(dict(r).get('d', '')) for r in rows]
+                sales = [float(dict(r).get('t') or 0) for r in rows]
                 ax.plot(days, sales, marker='o', linestyle='-', linewidth=2, color='#3b82f6')
                 ax.fill_between(range(len(days)), sales, alpha=0.3, color='#3b82f6')
                 ax.set_title('Weekly Sales Trend', fontsize=12, fontweight='bold')
-                ax.set_ylabel('Sales (Thousands)')
+                ax.set_ylabel('Sales (৳)')
                 ax.grid(True, alpha=0.3)
-
                 canvas = FigureCanvasTkAgg(fig, master=frame)
                 canvas.draw()
                 canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
-
-            except Exception as e:
-                tk.Label(
-                    frame,
-                    text=f"Chart not available: {str(e)}",
-                    fg=self.COLORS['text_light']
-                ).pack(pady=20)
+            except Exception:
+                tk.Label(frame, text="সংযোগ বাকি / pending — চার্ট দেখানো যায়নি।",
+                         fg=self.COLORS['text_light'],
+                         bg=self.COLORS['card_bg']).pack(pady=20)
 
         self.create_card(
             self.content_frame,
@@ -193,11 +217,14 @@ class ProfessionalAnalyticsDashboard(BaseDashboard):
 
         # Summary stats
         def populate_summary(frame):
+            total_customers = self.safe_scalar("SELECT COUNT(*) FROM customers")
+            new_today = self.safe_scalar(
+                "SELECT COUNT(*) FROM customers WHERE date(created_at) = date('now')")
             stats_data = [
-                ("Total Customers", "0"),
-                ("New Customers (Today)", "0"),
-                ("Repeat Customers", "0%"),
-                ("Average Customer Value", "৳ 0"),
+                ("Total Customers", self.fmt_metric(total_customers)),
+                ("New Customers (Today)", self.fmt_metric(new_today)),
+                ("Repeat Customers", "—"),  # সংযোগ বাকি / pending
+                ("Average Customer Value", "—"),  # সংযোগ বাকি / pending
             ]
 
             for label, value in stats_data:
@@ -242,7 +269,7 @@ class ProfessionalAnalyticsDashboard(BaseDashboard):
 
         content = tk.Label(
             self.content_frame,
-            text=f"{section_name} analytics visualization coming soon",
+            text="সংযোগ বাকি / pending — এই অ্যানালিটিক্স স্ক্রিন এখনো সংযুক্ত হয়নি।",
             font=("Arial", 12),
             fg=self.COLORS['text_light'],
             bg=self.COLORS['main_bg']

@@ -2,6 +2,11 @@
 """
 SmartShop POS - Main Entry Point
 প্রযোজনীয় নিরাপত্তা ফিক্স সহ
+
+This is THE single entry point for the desktop application.
+desktop_app.py and APP_INTEGRATION.py delegate to main() here instead of
+running their own separate login/dashboard flow, so there is exactly one
+startup path. Their screens/classes remain available for reuse.
 """
 import sys
 import os
@@ -9,6 +14,11 @@ import logging
 
 # Add current directory to path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from version import __version__  # noqa: E402  (single source of truth)
+
+__all__ = ["main", "launch", "setup_logging", "validate_environment",
+           "show_dashboard_selection", "__version__"]
 
 # ================================
 # SECURITY: Setup Logging Before Anything
@@ -36,7 +46,10 @@ def setup_logging():
     logger.info(f"✓ SmartShop POS v{settings.APP_VERSION} - Starting in {settings.ENVIRONMENT} mode")
     return logger
 
-logger = setup_logging()
+# Importing this module must stay side-effect free (no GUI, no settings /
+# secret loading, no log files) so it can be imported headlessly for tests
+# and by the delegating launchers. setup_logging() runs inside main().
+logger = logging.getLogger(__name__)
 
 def validate_environment():
     """Environment validation করুন"""
@@ -59,33 +72,40 @@ def validate_environment():
     logger.info("✓ Environment validation passed")
 
 def show_dashboard_selection():
-    """ড্যাশবোর্ড নির্বাচন উইন্ডো (Simplified)"""
+    """ড্যাশবোর্ড নির্বাচন উইন্ডো — Bangla-first, theme-aware, keyboard
+    1 = Professional, 2 = Analytics, Enter = Professional (default)."""
     import tkinter as tk
 
-    selection_root = tk.Tk()
-    selection_root.title("SmartShop POS - Select Dashboard")
-    selection_root.geometry("400x300")
-    selection_root.resizable(False, False)
+    from ui.ui_theme import (apply_ttk_theme, clamped_geometry,
+                             load_theme_preference, palette_for)
+    theme_name = load_theme_preference()
+    palette = palette_for(theme_name)
 
-    # Center window
+    selection_root = tk.Tk()
+    selection_root.title(f"SmartShop POS v{__version__} - ড্যাশবোর্ড বেছে নিন")
+    apply_ttk_theme(selection_root, theme_name)
+    width, height = clamped_geometry(
+        selection_root.winfo_screenwidth(),
+        selection_root.winfo_screenheight(), 460, 380,
+        min_w=380, min_h=320)
+    selection_root.geometry(f"{width}x{height}")
+    selection_root.minsize(min(380, width), min(320, height))
+    selection_root.configure(bg=palette['main_bg'])
     try:
         selection_root.eval('tk::PlaceWindow . center')
-    except:
+    except Exception:
         pass
 
-    # Title
+    tk.Label(
+        selection_root, text="🏪 SmartShop POS",
+        font=("Arial", 20, "bold"), fg=palette['primary'],
+        bg=palette['main_bg'],
+    ).pack(pady=(24, 4))
     tk.Label(
         selection_root,
-        text="SmartShop POS",
-        font=("Arial", 18, "bold"),
-        fg="#3b82f6"
-    ).pack(pady=20)
-
-    tk.Label(
-        selection_root,
-        text="Select a Dashboard",
-        font=("Arial", 11),
-        fg="#666"
+        text="কোন ড্যাশবোর্ড খুলবেন? (Select a Dashboard)",
+        font=("Arial", 12), fg=palette['text_dark'],
+        bg=palette['main_bg'],
     ).pack(pady=5)
 
     selected_dashboard = {"value": "professional"}  # Default
@@ -94,41 +114,51 @@ def show_dashboard_selection():
         selected_dashboard["value"] = dashboard_type
         selection_root.destroy()
 
-    buttons_frame = tk.Frame(selection_root)
-    buttons_frame.pack(pady=20)
+    buttons_frame = tk.Frame(selection_root, bg=palette['main_bg'])
+    buttons_frame.pack(pady=20, fill=tk.X, padx=40)
 
-    # Professional Dashboard (Default)
-    tk.Button(
+    # Professional Dashboard (Default) — big touch target.
+    professional_btn = tk.Button(
         buttons_frame,
-        text="Professional Dashboard",
+        text="🏠 প্রফেশনাল ড্যাশবোর্ড (Professional)  [1]",
         command=lambda: select_dashboard("professional"),
-        font=("Arial", 11, "bold"),
-        bg="#3b82f6",
-        fg="white",
-        width=25,
-        pady=10,
-        relief=tk.FLAT
-    ).pack(pady=5)
+        font=("Arial", 13, "bold"), bg=palette['primary'],
+        fg=palette['primary_text'], pady=14, relief=tk.FLAT,
+        cursor="hand2",
+    )
+    professional_btn.pack(fill=tk.X, pady=6)
 
     # Analytics Dashboard
     tk.Button(
         buttons_frame,
-        text="Analytics Dashboard",
+        text="📊 অ্যানালিটিক্স ড্যাশবোর্ড (Analytics)  [2]",
         command=lambda: select_dashboard("analytics"),
-        font=("Arial", 11),
-        bg="#f59e0b",
-        fg="white",
-        width=25,
-        pady=10,
-        relief=tk.FLAT
-    ).pack(pady=5)
+        font=("Arial", 13, "bold"), bg=palette['warning'],
+        fg="#1e293b", pady=14, relief=tk.FLAT, cursor="hand2",
+    ).pack(fill=tk.X, pady=6)
+
+    tk.Label(
+        selection_root,
+        text="কীবোর্ড: 1 / 2 চাপুন, অথবা Enter = প্রফেশনাল",
+        font=("Arial", 10), fg=palette['text_light'],
+        bg=palette['main_bg'],
+    ).pack(pady=8)
+
+    selection_root.bind('<Key-1>', lambda e: select_dashboard("professional"))
+    selection_root.bind('<Key-2>', lambda e: select_dashboard("analytics"))
+    selection_root.bind('<Return>', lambda e: select_dashboard("professional"))
+    professional_btn.focus_set()
 
     selection_root.mainloop()
     return selected_dashboard["value"]
 
 def main():
-    """Main entry point - Production Ready"""
+    """Main entry point - Production Ready (the one desktop entry point)."""
+    settings = None
     try:
+        # Step 0: Logging first (also loads settings)
+        setup_logging()
+
         # Step 1: Validate environment
         validate_environment()
 
@@ -155,12 +185,36 @@ def main():
             logger.info(f"✓ Login successful! User: {user.get('username', 'Unknown')}")
             print(f"\n✓ Login successful! Welcome {user.get('full_name', 'User')}\n")
 
+            # Step 6/8: start the daily auto-backup scheduler once,
+            # right after login. Guarded: backup trouble must never
+            # block the shop from opening.
+            try:
+                from backup_module.scheduler import ensure_auto_backup_started
+                ensure_auto_backup_started()
+            except Exception as backup_error:
+                logger.warning(f"Auto-backup scheduler not started: {backup_error}")
+
+            # Step 10 wiring: drain the offline external-action queue
+            # (SMS/email/AI/cloud-backup/payment-check) in the
+            # background. Non-blocking daemon thread; unconfigured
+            # providers stay honestly connection_pending in the queue.
+            try:
+                from notification_module.external_queue import (
+                    start_queue_drainer)
+                start_queue_drainer()
+            except Exception as queue_error:
+                logger.warning(f"External queue drainer not started: {queue_error}")
+
             # ড্যাশবোর্ড নির্বাচন
             logger.info("📊 Showing dashboard selection...")
             dashboard_type = show_dashboard_selection()
             logger.info(f"✓ Selected dashboard: {dashboard_type}")
 
-            # Create main window with selected dashboard
+            # Create main window with selected dashboard.
+            # LoginWindow owned (and already destroyed) its own root and
+            # show_dashboard_selection() destroyed its root before
+            # returning, so this fresh root is never destroyed under the
+            # dashboard - login -> dashboard cannot lose its window.
             root = tk.Tk()
 
             try:
@@ -202,7 +256,7 @@ def main():
         print("\nPlease check the log file for more details:")
         print(f"  {os.path.abspath('logs/error.log')}")
 
-        if not settings.is_production():
+        if settings is None or not settings.is_production():
             print("\nDebug traceback:")
             import traceback
             traceback.print_exc()
@@ -210,15 +264,25 @@ def main():
         sys.exit(1)
 
     finally:
-        # Cleanup
-        from db import get_db
+        # Cleanup (never let cleanup mask the real result/error)
         try:
+            from db import get_db
             db = get_db()
             if db:
                 db.close()
                 logger.info("✓ Database connection closed")
-        except:
+        except Exception:
             pass
+
+
+def launch():
+    """Shared launcher used by desktop_app.py / APP_INTEGRATION.py.
+
+    Delegates to main() so every desktop path runs the identical
+    login -> dashboard-selection -> dashboard flow.
+    """
+    return main()
+
 
 if __name__ == '__main__':
     main()

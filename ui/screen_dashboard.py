@@ -5,11 +5,15 @@ Main dashboard with KPIs, alerts, and quick actions
 """
 
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
 from typing import Callable, Dict, Any
 import datetime
+import importlib
 
-from modern_design import Colors, Typography, Icons, Spacing, ComponentStyles
+try:
+    from ui.modern_design import Colors, Typography, Icons, Spacing, ComponentStyles
+except ImportError:  # run from inside ui/ directory
+    from modern_design import Colors, Typography, Icons, Spacing, ComponentStyles
 from security import DeveloperCreditLock
 
 
@@ -19,10 +23,15 @@ class DashboardScreen:
     মূল ড্যাশবোর্ড স্ক্রিন
     """
 
-    def __init__(self, root: tk.Tk, user_role: str = "admin"):
+    def __init__(self, root: tk.Tk, user_role: str = "admin", db=None,
+                 engine=None):
         """Initialize dashboard screen"""
         self.root = root
         self.user_role = user_role
+        # Injectable for tests; None means "use the app default DB" /
+        # "load the real engine lazily" (production behaviour).
+        self._db = db
+        self._engine = engine
         self.root.title("SmartShop POS - Dashboard")
         self.root.geometry("1400x800")
 
@@ -122,7 +131,8 @@ class DashboardScreen:
                 pady=12,
                 cursor="hand2",
                 activebackground=Colors.PRIMARY,
-                activeforeground=Colors.TEXT_WHITE
+                activeforeground=Colors.TEXT_WHITE,
+                command=lambda a=action, lbl=label: self._on_menu(a, lbl)
             )
             btn.pack(fill=tk.X)
 
@@ -137,9 +147,127 @@ class DashboardScreen:
             padx=20,
             pady=12,
             cursor="hand2",
-            activebackground=Colors.WARNING
+            activebackground=Colors.WARNING,
+            command=self._on_logout
         )
         logout_btn.pack(fill=tk.X, side=tk.BOTTOM)
+
+    # Sidebar action -> existing window (module, class). Dashboard itself
+    # is this screen, so it refreshes in place instead of opening a window.
+    _MENU_WINDOWS = {
+        "pos": ("ui.ui_sales", "SalesWindow"),
+        "products": ("ui.ui_products", "ProductsWindow"),
+        "customers": ("ui.ui_customers", "CustomersWindow"),
+        "expenses": ("ui.ui_expenses", "ExpensesWindow"),
+        "service": ("ui.ui_services", "ServicesWindow"),
+        "quotations": ("ui.ui_quotations", "QuotationsWindow"),
+        "warranty": ("ui.ui_warranties", "WarrantiesWindow"),
+        "reports": ("ui.ui_reports", "ReportsWindow"),
+        "settings": ("ui.ui_settings", "SettingsWindow"),
+    }
+
+    def _on_menu(self, action: str, label: str):
+        """Open the existing window for a sidebar item, else honest pending."""
+        if action == "dashboard":
+            self._refresh_dashboard()
+            return True
+        target = self._MENU_WINDOWS.get(action)
+        if target:
+            try:
+                module = importlib.import_module(target[0])
+                window_cls = getattr(module, target[1])
+                window_cls(self.root)
+                return True
+            except Exception:
+                pass
+        messagebox.showinfo(
+            label,
+            "সংযোগ বাকি / pending — এই অংশের স্ক্রিন এখনো সংযুক্ত হয়নি।\n"
+            "কোনো ভুয়া তথ্য দেখানো হচ্ছে না।")
+        return False
+
+    def _refresh_dashboard(self):
+        """Rebuild this screen so KPIs/activity reload from the database."""
+        for widget in self.root.winfo_children():
+            widget.destroy()
+        self._build_dashboard_ui()
+
+    def _on_logout(self):
+        """Logout via the existing login API if present, then close."""
+        if messagebox.askyesno("Logout", "Are you sure you want to logout?"):
+            try:
+                from auth.login import get_login_manager
+                logout = getattr(get_login_manager(), "logout", None)
+                if callable(logout):
+                    logout()
+            except Exception:
+                pass
+            self.root.destroy()
+
+    @staticmethod
+    def _safe_scalar(sql):
+        """One real DB value via the existing db API; None if unavailable."""
+        try:
+            from db import get_db
+            fetch_one = getattr(get_db(), "fetch_one", None)
+            if not callable(fetch_one):
+                return None
+            row = fetch_one(sql)
+            if not row:
+                return None
+            values = list(dict(row).values()) if isinstance(row, dict) \
+                else list(row)
+            return values[0] if values else None
+        except Exception:
+            return None
+
+    @staticmethod
+    def _safe_rows(sql):
+        """Real DB rows; None if unavailable ([] means genuinely empty)."""
+        try:
+            from db import get_db
+            fetch_all = getattr(get_db(), "fetch_all", None)
+            if not callable(fetch_all):
+                return None
+            rows = fetch_all(sql)
+            return list(rows) if rows is not None else None
+        except Exception:
+            return None
+
+    @staticmethod
+    def _fmt(value, prefix=""):
+        return "—" if value is None else f"{prefix}{value}"
+
+    @staticmethod
+    def _dashboard_kpis():
+        """Real Step 5 KPIs (today sales/profit/expenses, due, low stock)
+        from expense_module.day_end; None when the DB is unavailable."""
+        try:
+            from expense_module.day_end import get_dashboard_kpis
+            return get_dashboard_kpis()
+        except Exception:
+            return None
+
+    def _sync_indicator_text(self):
+        """One-line sync summary for the footer; never raises and never
+        blocks the dashboard when sync is unavailable."""
+        try:
+            from ui.ui_cloud_sync import get_sync_indicator_text
+            return get_sync_indicator_text(db=self._db,
+                                           engine=self._engine)
+        except Exception:
+            return "☁️ সিঙ্ক: —"
+
+    @staticmethod
+    def _fmt_money(value):
+        """BDT amount with 2dp, or '—' when unavailable."""
+        if value is None:
+            return "—"
+        try:
+            from core.money import quantize_bdt
+            return f"৳ {quantize_bdt(value):,.2f}"
+        except Exception:
+            return f"৳ {value}"
 
     def _create_content_area(self, parent: tk.Frame):
         """Create main content area"""
@@ -172,15 +300,66 @@ class DashboardScreen:
         kpi_frame = tk.Frame(parent, bg=Colors.BG_LIGHT)
         kpi_frame.pack(fill=tk.X, pady=(0, 20))
 
+        # Real DB values only; "—" + pending note when unavailable,
+        # never a hardcoded 0 presented as data.
+        today_sales = self._safe_scalar(
+            "SELECT COALESCE(SUM(total_amount), 0) FROM sales "
+            "WHERE date(created_at, 'localtime') = date('now', 'localtime')")
+        total_revenue = self._safe_scalar(
+            "SELECT COALESCE(SUM(total_amount), 0) FROM sales")
+        customers = self._safe_scalar(
+            "SELECT COUNT(*) FROM customers WHERE is_active = 1")
+        products = self._safe_scalar(
+            "SELECT COUNT(*) FROM products WHERE is_active = 1")
         kpis = [
-            {"title": "Today Sales", "value": "৳ 25,500", "icon": "💰", "color": Colors.SUCCESS},
-            {"title": "Total Revenue", "value": "৳ 2,45,000", "icon": "💵", "color": Colors.PRIMARY},
-            {"title": "Customers", "value": "156", "icon": "👥", "color": Colors.SECONDARY},
-            {"title": "Products", "value": "234", "icon": "📦", "color": Colors.INFO},
+            {"title": "Today Sales", "value": self._fmt(today_sales, "৳ "),
+             "icon": "💰", "color": Colors.SUCCESS},
+            {"title": "Total Revenue", "value": self._fmt(total_revenue, "৳ "),
+             "icon": "💵", "color": Colors.PRIMARY},
+            {"title": "Customers", "value": self._fmt(customers),
+             "icon": "👥", "color": Colors.SECONDARY},
+            {"title": "Products", "value": self._fmt(products),
+             "icon": "📦", "color": Colors.INFO},
         ]
 
         for kpi in kpis:
             self._create_kpi_card(kpi_frame, kpi)
+
+        if None in (today_sales, total_revenue, customers, products):
+            tk.Label(
+                parent,
+                text="কিছু তথ্য সংযোগ বাকি / pending — ভুয়া সংখ্যা দেখানো হচ্ছে না।",
+                font=("Arial", 10), bg=Colors.BG_LIGHT, fg=Colors.TEXT_MEDIUM
+            ).pack(anchor=tk.W, pady=(0, 10))
+
+        # Step 5 row: profit / expenses / due from the real DB (no fake
+        # numbers). Empty shop => genuine ৳ 0.00; unavailable DB => "—".
+        kpi2_frame = tk.Frame(parent, bg=Colors.BG_LIGHT)
+        kpi2_frame.pack(fill=tk.X, pady=(0, 20))
+        kpis2 = self._dashboard_kpis()
+        if kpis2 is None:
+            tk.Label(
+                kpi2_frame,
+                text="লাভ/খরচ/বাকির তথ্য সংযোগ বাকি / pending — ভুয়া সংখ্যা দেখানো হচ্ছে না।",
+                font=("Arial", 10), bg=Colors.BG_LIGHT, fg=Colors.TEXT_MEDIUM
+            ).pack(anchor=tk.W)
+        else:
+            profit = kpis2["today_profit"]
+            profit_color = Colors.ERROR if profit is not None and profit < 0 \
+                else Colors.SUCCESS
+            kpis2_cards = [
+                {"title": "Today Profit (আজকের লাভ)",
+                 "value": self._fmt_money(profit),
+                 "icon": "📈", "color": profit_color},
+                {"title": "Today Expenses (আজকের খরচ)",
+                 "value": self._fmt_money(kpis2["today_expenses"]),
+                 "icon": "💸", "color": Colors.WARNING},
+                {"title": "Total Due (মোট বাকি)",
+                 "value": self._fmt_money(kpis2["due_total"]),
+                 "icon": "🧾", "color": Colors.ERROR},
+            ]
+            for kpi in kpis2_cards:
+                self._create_kpi_card(kpi2_frame, kpi)
 
     def _create_kpi_card(self, parent: tk.Frame, kpi: Dict[str, str]):
         """Create individual KPI card"""
@@ -234,13 +413,31 @@ class DashboardScreen:
         )
         stats_title.pack(anchor=tk.W, padx=15, pady=10)
 
-        # Stats grid
+        # Stats grid — real DB values, "—" when unavailable
+        low_stock = self._safe_scalar(
+            "SELECT COUNT(*) FROM products WHERE is_active = 1 "
+            "AND stock_quantity <= low_stock_alert")
+        pending_orders = self._safe_scalar(
+            "SELECT COUNT(*) FROM online_orders "
+            "WHERE delivery_status = 'pending'")
+        warranty_claims = self._safe_scalar(
+            "SELECT COUNT(*) FROM warranty_claims "
+            "WHERE claim_status = 'pending'")
+        total_staff = self._safe_scalar(
+            "SELECT COUNT(*) FROM users WHERE is_active = 1")
         stats_data = [
-            ("Low Stock Items", "12", Colors.WARNING),
-            ("Pending Orders", "5", Colors.INFO),
-            ("Warranty Claims", "3", Colors.ERROR),
-            ("Total Staff", "8", Colors.SUCCESS),
+            ("Low Stock Items", self._fmt(low_stock), Colors.WARNING),
+            ("Pending Orders", self._fmt(pending_orders), Colors.INFO),
+            ("Warranty Claims", self._fmt(warranty_claims), Colors.ERROR),
+            ("Total Staff", self._fmt(total_staff), Colors.SUCCESS),
         ]
+        if None in (low_stock, pending_orders, warranty_claims, total_staff):
+            tk.Label(
+                stats_frame,
+                text="কিছু তথ্য সংযোগ বাকি / pending — ভুয়া সংখ্যা দেখানো হচ্ছে না।",
+                font=("Arial", 10), bg=Colors.BG_LIGHTER,
+                fg=Colors.TEXT_MEDIUM
+            ).pack(anchor=tk.W, padx=15)
 
         stats_inner = tk.Frame(stats_frame, bg=Colors.BG_LIGHTER)
         stats_inner.pack(fill=tk.X, padx=15, pady=10)
@@ -283,12 +480,22 @@ class DashboardScreen:
         )
         activity_title.pack(anchor=tk.W, padx=15, pady=10)
 
-        # Sample transactions
+        # Real recent sales; None = unavailable (pending), [] = truly empty
+        rows = self._safe_rows(
+            "SELECT s.created_at AS time, s.invoice_no AS type, "
+            "s.total_amount AS amount, c.name AS customer, "
+            "s.status AS status FROM sales s "
+            "LEFT JOIN customers c ON c.id = s.customer_id "
+            "ORDER BY s.created_at DESC, s.id DESC LIMIT 10")
         transactions = [
-            {"time": "14:30", "type": "Sale", "amount": "৳ 5,200", "customer": "Md. Rahul", "status": "Success"},
-            {"time": "14:15", "type": "Return", "amount": "৳ 800", "customer": "Aysha Khan", "status": "Completed"},
-            {"time": "14:00", "type": "Sale", "amount": "৳ 3,500", "customer": "New Customer", "status": "Success"},
-            {"time": "13:45", "type": "Payment", "amount": "৳ 10,000", "customer": "Loyalty Member", "status": "Success"},
+            {
+                "time": str(row.get("time") or "—"),
+                "type": str(row.get("type") or "Sale"),
+                "amount": self._fmt(row.get("amount"), "৳ "),
+                "customer": str(row.get("customer") or "—"),
+                "status": str(row.get("status") or "—"),
+            }
+            for row in (rows or []) if isinstance(row, dict)
         ]
 
         # Headers
@@ -316,8 +523,19 @@ class DashboardScreen:
             tk.Label(txn_frame, text=txn["customer"], bg=Colors.BG_LIGHT, fg=Colors.TEXT_MEDIUM).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5)
 
             # Status badge
-            status_color = Colors.SUCCESS if txn["status"] == "Success" else Colors.INFO
-            tk.Label(txn_frame, text=f"✓ {txn['status']}", bg=Colors.BG_LIGHT, fg=status_color, font=("Arial", 9, "bold")).pack(side=tk.LEFT, padx=5)
+            done = txn["status"].lower() in ("success", "completed")
+            status_color = Colors.SUCCESS if done else Colors.INFO
+            tk.Label(txn_frame, text=f"✓ {txn['status']}" if done else txn["status"], bg=Colors.BG_LIGHT, fg=status_color, font=("Arial", 9, "bold")).pack(side=tk.LEFT, padx=5)
+
+        if rows is None:
+            tk.Label(activity_frame,
+                     text="সংযোগ বাকি / pending — লেনদেনের তথ্য পাওয়া যায়নি।",
+                     font=("Arial", 11), bg=Colors.BG_LIGHTER,
+                     fg=Colors.TEXT_MEDIUM).pack(padx=15, pady=10)
+        elif not transactions:
+            tk.Label(activity_frame, text="No recent transactions",
+                     font=("Arial", 11), bg=Colors.BG_LIGHTER,
+                     fg=Colors.TEXT_MEDIUM).pack(padx=15, pady=10)
 
     def _create_footer(self):
         """Create footer with developer credit"""
@@ -347,6 +565,17 @@ class DashboardScreen:
             fg=Colors.WARNING
         )
         lock_indicator.pack(side=tk.RIGHT, padx=2)
+
+        # Step 8: small live sync status (pending count / last sync);
+        # defensive — a missing sync engine never breaks the dashboard.
+        self.sync_status_label = tk.Label(
+            footer,
+            text=self._sync_indicator_text(),
+            font=("Arial", 9),
+            bg=Colors.PRIMARY_DARK,
+            fg=Colors.TEXT_WHITE
+        )
+        self.sync_status_label.pack(side=tk.LEFT, padx=15, pady=8)
 
 
 # For testing

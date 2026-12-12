@@ -11,16 +11,32 @@ from utils import format_currency
 class SalesWindow:
     def __init__(self, parent):
         self.window = tk.Toplevel(parent)
-        self.window.title("বিক্রয় করুন")
-        self.window.geometry("1400x800")
-        self.window.state('zoomed')
+        self.window.title("🛒 বিক্রয় করুন (Sales) — F2 বারকোড, F9 সম্পূর্ণ")
+        # Responsive: fit the screen, keep a usable minimum.
+        try:
+            from ui.ui_theme import clamped_geometry
+            _w, _h = clamped_geometry(
+                self.window.winfo_screenwidth(),
+                self.window.winfo_screenheight(), 1400, 800)
+            self.window.geometry(f"{_w}x{_h}")
+            self.window.minsize(min(900, _w), min(600, _h))
+        except Exception:
+            self.window.geometry("1400x800")
+        try:
+            # 'zoomed' is Windows-only; on Linux/X11 it raises TclError
+            # and would crash the sales window before it opens.
+            self.window.state('zoomed')
+        except tk.TclError:
+            pass
         self.cart = SaleCart()
         self.sale_manager = get_sale_manager()
         self.product_manager = get_product_manager()
         self.customer_manager = get_customer_manager()
         self.login_manager = get_login_manager()
         self.selected_customer = None
+        self._products_cache = []
         self.setup_ui()
+        self._bind_sales_shortcuts()
         self.window.after(500, self.load_products)  # বিলম্বে পণ্য লোড করুন
     
     def setup_ui(self):
@@ -34,11 +50,34 @@ class SalesWindow:
         ttk.Entry(top_frame, textvariable=self.customer_var, width=30).pack(side=tk.LEFT, padx=5)
         ttk.Button(top_frame, text="খুঁজুন", command=self.search_customer).pack(side=tk.LEFT, padx=5)
         
+        ttk.Label(top_frame, text="📷 বারকোড (F2):",
+                  font=('Arial', 12, 'bold')).pack(side=tk.LEFT, padx=(20, 5))
+        self.barcode_var = tk.StringVar()
+        self.barcode_entry = ttk.Entry(
+            top_frame, textvariable=self.barcode_var, width=22,
+            font=('Arial', 13, 'bold'))
+        self.barcode_entry.pack(side=tk.LEFT, padx=5)
+        self.barcode_entry.bind('<Return>', self.scan_barcode)
+
         ttk.Label(top_frame, text="পণ্য খুঁজুন:", font=('Arial', 11, 'bold')).pack(side=tk.LEFT, padx=(20, 5))
         self.product_search_var = tk.StringVar()
-        product_search = ttk.Entry(top_frame, textvariable=self.product_search_var, width=40)
+        product_search = ttk.Entry(top_frame, textvariable=self.product_search_var, width=32)
         product_search.pack(side=tk.LEFT, padx=5)
         product_search.bind('<KeyRelease>', self.search_products)
+        self.product_search_entry = product_search
+        ttk.Button(top_frame, text="↻ রিফ্রেশ",
+                   command=self.load_products).pack(side=tk.LEFT, padx=5)
+
+        # Fast-feedback status line (no popup per scanned item) +
+        # honest offline note: sales never wait for the network.
+        status_frame = ttk.Frame(main_frame)
+        status_frame.pack(fill=tk.X)
+        self.status_label = ttk.Label(
+            status_frame,
+            text="বারকোড স্ক্যান করুন বা পণ্যে ডাবল-ক্লিক করুন — "
+                 "অফলাইনেও বিক্রয় চলবে, সিঙ্ক পরে হবে।",
+            font=('Arial', 11))
+        self.status_label.pack(side=tk.LEFT, padx=5)
         
         middle_frame = ttk.Frame(main_frame)
         middle_frame.pack(fill=tk.BOTH, expand=True, pady=10)
@@ -46,14 +85,16 @@ class SalesWindow:
         left_frame = ttk.LabelFrame(middle_frame, text="পণ্য তালিকা", padding=10)
         left_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 10))
         
-        columns = ('id', 'name', 'price', 'stock')
+        columns = ('id', 'name', 'barcode', 'price', 'stock')
         self.product_tree = ttk.Treeview(left_frame, columns=columns, show='headings', height=20)
         self.product_tree.heading('id', text='আইডি')
         self.product_tree.heading('name', text='পণ্য')
+        self.product_tree.heading('barcode', text='বারকোড')
         self.product_tree.heading('price', text='মূল্য')
         self.product_tree.heading('stock', text='স্টক')
         self.product_tree.column('id', width=60)
-        self.product_tree.column('name', width=300)
+        self.product_tree.column('name', width=280, stretch=True)
+        self.product_tree.column('barcode', width=140)
         self.product_tree.column('price', width=100)
         self.product_tree.column('stock', width=80)
         
@@ -62,6 +103,7 @@ class SalesWindow:
         self.product_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         product_scroll.pack(side=tk.RIGHT, fill=tk.Y)
         self.product_tree.bind('<Double-1>', self.add_to_cart)
+        self.product_tree.bind('<Return>', self.add_to_cart)
         
         right_frame = ttk.LabelFrame(middle_frame, text="বিক্রয় কার্ট", padding=10)
         right_frame.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True)
@@ -84,9 +126,12 @@ class SalesWindow:
         
         cart_btn_frame = ttk.Frame(right_frame)
         cart_btn_frame.pack(fill=tk.X, pady=10)
-        ttk.Button(cart_btn_frame, text="+", command=self.increase_qty).pack(side=tk.LEFT, padx=5)
-        ttk.Button(cart_btn_frame, text="-", command=self.decrease_qty).pack(side=tk.LEFT, padx=5)
-        ttk.Button(cart_btn_frame, text="মুছুন", command=self.remove_from_cart).pack(side=tk.LEFT, padx=5)
+        ttk.Button(cart_btn_frame, text="➕ পরিমাণ বাড়ান (+)",
+                   command=self.increase_qty).pack(side=tk.LEFT, padx=5)
+        ttk.Button(cart_btn_frame, text="➖ কমান (-)",
+                   command=self.decrease_qty).pack(side=tk.LEFT, padx=5)
+        ttk.Button(cart_btn_frame, text="🗑️ মুছুন (Delete)",
+                   command=self.remove_from_cart).pack(side=tk.LEFT, padx=5)
         
         bottom_frame = ttk.Frame(main_frame)
         bottom_frame.pack(fill=tk.X, pady=10)
@@ -121,7 +166,7 @@ class SalesWindow:
         payment_row.pack(fill=tk.X, pady=5)
         ttk.Label(payment_row, text="পদ্ধতি:", font=('Arial', 11)).pack(side=tk.LEFT)
         self.payment_method = tk.StringVar(value="নগদ")
-        ttk.Combobox(payment_row, textvariable=self.payment_method, values=['নগদ', 'কার্ড', 'চেক'], state='readonly', width=20).pack(side=tk.LEFT, padx=10)
+        ttk.Combobox(payment_row, textvariable=self.payment_method, values=['নগদ', 'কার্ড', 'মোবাইল', 'বাকি', 'চেক'], state='readonly', width=20).pack(side=tk.LEFT, padx=10)
         
         paid_row = ttk.Frame(payment_frame)
         paid_row.pack(fill=tk.X, pady=5)
@@ -139,48 +184,116 @@ class SalesWindow:
         
         button_frame = ttk.Frame(payment_frame)
         button_frame.pack(fill=tk.X, pady=10)
-        ttk.Button(button_frame, text="বিক্রয় সম্পূর্ণ করুন", command=self.complete_sale).pack(side=tk.LEFT, padx=5)
-        ttk.Button(button_frame, text="রিসেট", command=self.reset_form).pack(side=tk.LEFT, padx=5)
+        ttk.Button(button_frame, text="✅ বিক্রয় সম্পূর্ণ করুন (F9)",
+                   style='Accent.TButton',
+                   command=self.complete_sale).pack(side=tk.LEFT, padx=5)
+        ttk.Button(button_frame, text="↺ রিসেট (Esc)",
+                   command=self.reset_form).pack(side=tk.LEFT, padx=5)
     
-    def load_products(self):
-        """সমস্ত পণ্য লোড করুন"""
-        try:
-            for item in self.product_tree.get_children():
-                self.product_tree.delete(item)
-            products = self.product_manager.get_all_products()
-            if products:
-                for p in products:
-                    self.product_tree.insert('', 'end', values=(
-                        p['id'], 
-                        p['name'], 
-                        f"৳{float(p['sale_price']):.2f}", 
-                        int(p['stock_quantity'])
-                    ))
-        except Exception as e:
-            messagebox.showerror("ত্রুটি", f"পণ্য লোড ব্যর্থ: {str(e)}")
-    
-    def search_products(self, event=None):
-        """পণ্য খুঁজুন"""
-        search_text = self.product_search_var.get().lower()
+    def _show_products(self, products):
         for item in self.product_tree.get_children():
             self.product_tree.delete(item)
-        
-        if not search_text:
-            self.load_products()
-            return
-        
+        for prod in products or []:
+            self.product_tree.insert('', 'end', values=(
+                prod['id'],
+                prod['name'],
+                prod.get('barcode') or '—',
+                f"৳{float(prod['sale_price']):.2f}",
+                int(prod['stock_quantity']),
+            ))
+
+    def load_products(self):
+        """সমস্ত পণ্য লোড করুন (ক্যাশে রাখা হয় দ্রুত খোঁজার জন্য)"""
         try:
-            products = self.product_manager.get_all_products()
-            for p in products:
-                if search_text in p['name'].lower() or search_text in str(p['id']):
-                    self.product_tree.insert('', 'end', values=(
-                        p['id'],
-                        p['name'],
-                        f"৳{float(p['sale_price']):.2f}",
-                        int(p['stock_quantity'])
-                    ))
+            self._products_cache = list(
+                self.product_manager.get_all_products() or [])
+            self._show_products(self._products_cache)
         except Exception as e:
-            messagebox.showerror("ত্রুটি", f"খোঁজ ব্যর্থ: {str(e)}")
+            messagebox.showerror("ত্রুটি", f"পণ্য লোড ব্যর্থ: {str(e)}")
+
+    def find_product_exact(self, code):
+        """Exact barcode (then exact id) match from cache/manager."""
+        code = str(code or '').strip()
+        if not code:
+            return None
+        for prod in self._products_cache:
+            if str(prod.get('barcode') or '').strip() == code:
+                return prod
+        getter = getattr(self.product_manager, 'get_product_by_barcode',
+                         None)
+        if callable(getter):
+            try:
+                found = getter(code)
+            except Exception:
+                found = None
+            if found:
+                return found
+        if code.isdigit():
+            for prod in self._products_cache:
+                if str(prod.get('id')) == code:
+                    return prod
+        return None
+
+    def scan_barcode(self, event=None):
+        """Scanner Enter: exact barcode -> cart, ready for next scan."""
+        code = self.barcode_var.get().strip()
+        self.barcode_var.set('')
+        product = self.find_product_exact(code)
+        if not product:
+            self._set_status(
+                f"⚠️ বারকোড '{code}' পাওয়া যায়নি — সংযোগ বাকি নয়, "
+                "পণ্যটি তালিকায় নেই; নাম দিয়ে খুঁজুন।")
+            self.barcode_entry.focus_set()
+            return False
+        added = self._add_product_to_cart(product)
+        self.barcode_entry.focus_set()
+        return added
+
+    def _set_status(self, text):
+        label = getattr(self, 'status_label', None)
+        if label is not None:
+            try:
+                label.config(text=text)
+            except Exception:
+                pass
+
+    def _bind_sales_shortcuts(self):
+        """F2 barcode focus, F9 complete, Esc reset search, cart keys."""
+        bindings = {
+            '<F2>': lambda e=None: self.barcode_entry.focus_set(),
+            '<F9>': lambda e=None: self.complete_sale(),
+            '<Control-Return>': lambda e=None: self.complete_sale(),
+            '<Escape>': lambda e=None: (
+                self.product_search_var.set(''), self.search_products(),
+                self.barcode_entry.focus_set()),
+        }
+        for sequence, handler in bindings.items():
+            try:
+                self.window.bind(sequence, handler)
+            except Exception:
+                pass
+        self.cart_tree.bind('<Delete>', lambda e: self.remove_from_cart())
+        self.cart_tree.bind('<plus>', lambda e: self.increase_qty())
+        self.cart_tree.bind('<minus>', lambda e: self.decrease_qty())
+        self.barcode_entry.focus_set()
+        return tuple(bindings)
+    
+    def search_products(self, event=None):
+        """পণ্য খুঁজুন — ক্যাশ থেকে, প্রতি অক্ষরে ডাটাবেস নয় (দ্রুত)।"""
+        search_text = self.product_search_var.get().strip().lower()
+        if not self._products_cache:
+            self.load_products()
+        if not search_text:
+            self._show_products(self._products_cache)
+            return
+        matches = []
+        for prod in self._products_cache:
+            barcode = str(prod.get('barcode') or '').lower()
+            if (search_text in str(prod['name']).lower()
+                    or search_text in str(prod['id'])
+                    or (barcode and search_text in barcode)):
+                matches.append(prod)
+        self._show_products(matches)
     
     def add_to_cart(self, event=None):
         """কার্টে পণ্য যোগ করুন"""
@@ -197,26 +310,28 @@ class SalesWindow:
             if not product:
                 messagebox.showerror("ত্রুটি", "পণ্য পাওয়া যায়নি")
                 return
-            
-            if product['stock_quantity'] <= 0:
-                messagebox.showwarning("স্টক নেই", f"পণ্য '{product['name']}' এর স্টক শেষ")
-                return
-            
-            # আইটেম কার্টে যোগ করুন
-            product_id_int = int(product['id'])
-            self.cart.add_item(
-                product_id=product_id_int,
-                product_name=product['name'],
-                unit_price=float(product['sale_price']),
-                quantity=1
-            )
-
-            self.update_cart_display()
-            messagebox.showinfo("সফল", f"'{product['name']}' কার্টে যোগ হয়েছে")
+            self._add_product_to_cart(product)
         except Exception as e:
             import traceback
             messagebox.showerror("ত্রুটি", f"কার্টে যোগ ব্যর্থ: {str(e)}\n\n{traceback.format_exc()}")
     
+    def _add_product_to_cart(self, product):
+        """Add one unit; status line confirms (no popup slows the queue)."""
+        if int(product['stock_quantity']) <= 0:
+            messagebox.showwarning(
+                "স্টক নেই", f"পণ্য '{product['name']}' এর স্টক শেষ")
+            return False
+        self.cart.add_item(
+            product_id=int(product['id']),
+            product_name=product['name'],
+            unit_price=float(product['sale_price']),
+            quantity=1,
+        )
+        self.update_cart_display()
+        self._set_status(f"✅ '{product['name']}' কার্টে যোগ হয়েছে — "
+                         "পরের বারকোড স্ক্যান করুন (F2)।")
+        return True
+
     def update_cart_display(self):
         """কার্ট ডিসপ্লে আপডেট করুন"""
         for item in self.cart_tree.get_children():
@@ -329,7 +444,10 @@ class SalesWindow:
             paid_amount = float(self.paid_var.get() or 0)
             
             total = self.cart.get_total() - discount
-            if paid_amount < total:
+            # 'বাকি' (due) বিক্রয়ে আংশিক/শূন্য প্রদান বৈধ — বাকি টাকা
+            # sale.create_sale-ই due_amount হিসেবে সংরক্ষণ করে। অন্য
+            # পদ্ধতিতে প্রদত্ত পরিমাণ মোটের কম হলে আগের মতোই আটকায়।
+            if paid_amount < total and self.payment_method.get() != 'বাকি':
                 messagebox.showwarning("পেমেন্ট", "প্রদত্ত পরিমাণ অপর্যাপ্ত")
                 return
         except:
@@ -339,7 +457,12 @@ class SalesWindow:
         try:
             customer_id = self.selected_customer['id'] if self.selected_customer else None
             user = self.login_manager.get_current_user()
-            payment_methods = {'নগদ': 'cash', 'কার্ড': 'card', 'চেক': 'cheque'}
+            # NOTE: 'মোবাইল' must map to 'mobile_banking' — that is the
+            # value SaleManager.PAYMENT_METHODS accepts ('mobile' is
+            # rejected as অবৈধ পেমেন্ট মাধ্যম). 'বাকি' maps to 'due':
+            # a due sale with partial/zero payment completes and the
+            # unpaid part is recorded as due_amount by create_sale.
+            payment_methods = {'নগদ': 'cash', 'কার্ড': 'card', 'মোবাইল': 'mobile_banking', 'বাকি': 'due', 'চেক': 'cheque'}
             
             result = self.sale_manager.create_sale(
                 customer_id=customer_id,
@@ -368,4 +491,9 @@ class SalesWindow:
         self.paid_var.set("0")
         self.payment_method.set("নগদ")
         self.product_search_var.set("")
+        if hasattr(self, 'barcode_var'):
+            self.barcode_var.set("")
         self.load_products()
+        self._set_status("নতুন বিক্রয়ের জন্য প্রস্তুত — বারকোড স্ক্যান করুন।")
+        if hasattr(self, 'barcode_entry'):
+            self.barcode_entry.focus_set()

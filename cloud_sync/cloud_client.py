@@ -1,14 +1,13 @@
-"""Cloud Sync Client"""
+"""Cloud Sync Client (connection pending)."""
 import settings
+
+def _pending():
+    return {'success': False, 'status': 'connection_pending', 'message': 'সংযোগ বাকি / Connection pending: Cloud sync is not connected yet'}
 
 class CloudClient:
     def __init__(self):
-        self.enabled = settings.CLOUD_SYNC_ENABLED
-    
+        self.enabled = False
     def upload(self, file_path):
-        if not self.enabled:
-            return {'success': False, 'message': 'Cloud sync disabled'}
-        return {'success': True}
-    
+        return _pending()
     def download(self, file_path):
-        return {'success': True}
+        return _pending()

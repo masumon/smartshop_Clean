@@ -4,6 +4,7 @@ CSRF, Session, Password Management এবং Input Validation testing
 """
 import sys
 import os
+import time
 import unittest
 from datetime import datetime, timedelta
 
@@ -200,10 +201,11 @@ class TestInputValidation(unittest.TestCase):
 
     def test_customer_validation(self):
         """Customer input validation টেস্ট"""
-        # Valid customer data
+        # Valid customer data; unique phone so re-runs / other suites that
+        # already inserted a fixed number don't fail on the duplicate check
         customer_data = {
             'name': 'John Doe',
-            'phone': '01712345678',
+            'phone': '017%08d' % (int(time.time() * 1000) % 100000000),
             'email': 'john@example.com'
         }
 
@@ -221,8 +223,10 @@ class TestInputValidation(unittest.TestCase):
         # Valid product data
         product_data = {
             'name': 'Test Product',
-            'sale_price': 500.00,
-            'stock_quantity': 10
+            'price': 500.00,
+            'quantity': 10,
+            # unique barcode: barcode is UNIQUE, re-runs must not collide
+            'barcode': 'TEST%09d' % (int(time.time() * 1000) % 1000000000),
         }
 
         # Mock product manager
@@ -254,8 +258,8 @@ class TestInputValidation(unittest.TestCase):
         # Too short name
         product_data = {
             'name': 'P',  # এক অক্ষর - invalid
-            'sale_price': 500.00,
-            'stock_quantity': 10
+            'price': 500.00,
+            'quantity': 10
         }
 
         from product.product import ProductManager
@@ -290,11 +294,11 @@ class TestDashboardConsolidation(unittest.TestCase):
     def test_analytics_dashboard_import(self):
         """Analytics Dashboard import টেস্ট"""
         try:
-            from ui.ui_analytics_dashboard_v2 import AnalyticsDashboard
-            self.assertIsNotNone(AnalyticsDashboard)
-            print("✓ AnalyticsDashboard imports successfully")
+            from ui.ui_analytics_dashboard_v2 import ProfessionalAnalyticsDashboard
+            self.assertIsNotNone(ProfessionalAnalyticsDashboard)
+            print("✓ ProfessionalAnalyticsDashboard imports successfully")
         except ImportError as e:
-            self.fail(f"AnalyticsDashboard import failed: {e}")
+            self.fail(f"ProfessionalAnalyticsDashboard import failed: {e}")
 
 
 class TestDIContainer(unittest.TestCase):

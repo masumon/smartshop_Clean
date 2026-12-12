@@ -5,7 +5,6 @@ Environment variables ব্যবহার করে নিরাপদ configu
 """
 import os
 import secrets
-import hashlib
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -16,12 +15,14 @@ load_dotenv()
 BASE_DIR = Path(__file__).resolve().parent
 
 # Application Info
+# APP_VERSION comes from version.py - the single source of truth.
+from version import __version__ as APP_VERSION
+
 APP_NAME = "SmartShop POS"
-APP_VERSION = "3.0.0"
 APP_DEVELOPER = "Mumain Ahmed"
 COMPANY_NAME = "ABO Enterprise"
-TIN_NUMBER = "828123203534"
-BIN_NUMBER = "007525416-0701"
+TIN_NUMBER = os.getenv('TIN_NUMBER', '')
+BIN_NUMBER = os.getenv('BIN_NUMBER', '')
 
 # ================================
 # SECURITY: Environment-based Configuration
@@ -32,38 +33,31 @@ DEBUG_MODE = os.getenv('DEBUG_MODE', 'False').lower() == 'true'
 ENVIRONMENT = os.getenv('ENVIRONMENT', 'production')
 LOG_LEVEL = os.getenv('LOG_LEVEL', 'INFO')
 
-# Security Keys - Auto-generate for cloud deployment
-def generate_secure_key():
-    """Generate a secure random key for production"""
+# Security Keys: production fails closed without real secrets.
+# Local development gets an ephemeral random key per process (never predictable).
+_PLACEHOLDER_PREFIXES = ('dev-', 'your-', 'change', 'example', 'test-')
+
+def _is_usable_secret(value):
+    return bool(value) and len(value) >= 32 and not value.lower().startswith(_PLACEHOLDER_PREFIXES)
+
+def get_required_secret(key_name):
+    """Return a real secret from the environment.
+
+    Production: raise if missing/weak/placeholder (fail closed).
+    Non-production: ephemeral random key for this process only.
+    """
+    value = os.getenv(key_name, '')
+    if _is_usable_secret(value):
+        return value
+    if ENVIRONMENT == 'production':
+        raise RuntimeError(
+            f'{key_name} is not set to a strong secret (>=32 chars). '
+            'Set it in the environment before starting in production.'
+        )
     return secrets.token_urlsafe(32)
 
-def get_or_generate_key(key_name):
-    """Get key from environment or generate one for production"""
-    key = os.getenv(key_name)
-
-    # If key exists and is not a dev key, use it
-    if key and not key.startswith('dev-') and not key.startswith('your-'):
-        return key
-
-    # For production without explicit key, generate one (e.g., Heroku)
-    if ENVIRONMENT == 'production':
-        try:
-            import socket
-            hostname = socket.gethostname()
-            # Create stable key from hostname + app name
-            stable_key = hashlib.sha256(
-                f"{key_name}-{hostname}-smartshop-pos".encode()
-            ).hexdigest()
-            return stable_key
-        except:
-            # Fallback: generate random key
-            return generate_secure_key()
-
-    # For development, use dev keys
-    return key or f"dev-{key_name}-key"
-
-API_SECRET_KEY = get_or_generate_key('API_SECRET_KEY')
-JWT_SECRET_KEY = get_or_generate_key('JWT_SECRET_KEY')
+API_SECRET_KEY = get_required_secret('API_SECRET_KEY')
+JWT_SECRET_KEY = get_required_secret('JWT_SECRET_KEY')
 JWT_EXPIRATION = int(os.getenv('JWT_EXPIRATION_HOURS', '24')) * 3600  # Convert to seconds
 BCRYPT_ROUNDS = int(os.getenv('BCRYPT_ROUNDS', '12'))
 
@@ -131,7 +125,7 @@ SMS_SENDER_ID = os.getenv('SMS_SENDER_ID', 'SmartShop')
 # ================================
 # PAYMENT GATEWAY CONFIGURATION (SECURE)
 # ================================
-PAYMENT_GATEWAY_ENABLED = True
+PAYMENT_GATEWAY_ENABLED = os.getenv('PAYMENT_GATEWAY_ENABLED', 'False').lower() == 'true'
 
 # bKash Config
 BKASH_ENABLED = os.getenv('BKASH_ENABLED', 'False').lower() == 'true'
@@ -224,6 +218,11 @@ BACKUP_DIR = DATABASE_BACKUP_DIR
 BACKUP_PATH = DATABASE_BACKUP_DIR  # Alias for compatibility
 AUTO_BACKUP_TIME = "02:00"  # 2 AM
 BACKUP_RETENTION_DAYS = int(os.getenv('BACKUP_RETENTION_DAYS', '30'))
+BACKUP_RETENTION_COUNT = int(os.getenv('BACKUP_RETENTION_COUNT', '30'))
+# How often (seconds) the daily-backup scheduler thread wakes to check
+# whether a backup is due. The POS main thread is never blocked.
+BACKUP_CHECK_INTERVAL_SECONDS = int(os.getenv('BACKUP_CHECK_INTERVAL_SECONDS', '300'))
+BACKUP_DAILY_TIME = AUTO_BACKUP_TIME  # Alias for compatibility
 BACKUP_COMPRESS = os.getenv('BACKUP_COMPRESS', 'True').lower() == 'true'
 
 # Warranty Configuration

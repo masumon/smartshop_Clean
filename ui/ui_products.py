@@ -76,7 +76,94 @@ class ProductsWindow:
             messagebox.showwarning("সতর্কতা", "পণ্য সিলেক্ট করুন")
             return
         product_id = self.tree.item(selection[0])['values'][0]
-        messagebox.showinfo("সম্পাদনা", f"পণ্য #{product_id} সম্পাদনা করুন")
+        product = self.product_manager.get_product_by_id(int(product_id))
+        if not product:
+            messagebox.showerror("ত্রুটি", "পণ্য পাওয়া যায়নি")
+            return
+        EditProductWindow(self.window, product, callback=self.load_products)
+
+
+class EditProductWindow:
+    """বিদ্যমান পণ্য সম্পাদনা — আসল update_product দিয়ে সংরক্ষণ।"""
+
+    def __init__(self, parent, product, callback=None):
+        self.window = tk.Toplevel(parent)
+        self.window.title("পণ্য সম্পাদনা")
+        self.window.geometry("600x500")
+        self.product_manager = get_product_manager()
+        self.product = product
+        self.callback = callback
+        self.setup_ui()
+
+    def setup_ui(self):
+        main_frame = ttk.Frame(self.window, padding=20)
+        main_frame.pack(fill=tk.BOTH, expand=True)
+
+        fields = [
+            ("বারকোড:", "barcode"),
+            ("পণ্যের নাম:*", "name"),
+            ("ক্যাটাগরি:", "category"),
+            ("ব্র্যান্ড:", "brand"),
+            ("একক:", "unit"),
+            ("ক্রয়মূল্য:", "purchase"),
+            ("বিক্রয়মূল্য:*", "sale"),
+            ("স্টক:", "stock"),
+        ]
+
+        current = {
+            "barcode": self.product.get('barcode') or '',
+            "name": self.product.get('name') or '',
+            "category": self.product.get('category') or '',
+            "brand": self.product.get('brand') or '',
+            "unit": self.product.get('unit') or 'pcs',
+            "purchase": str(self.product.get('purchase_price') or 0),
+            "sale": str(self.product.get('sale_price') or ''),
+            "stock": str(self.product.get('stock_quantity') or 0),
+        }
+
+        self.entries = {}
+        for i, (label, key) in enumerate(fields):
+            ttk.Label(main_frame, text=label).grid(row=i, column=0, sticky=tk.W, pady=5, padx=5)
+            entry = ttk.Entry(main_frame, width=40)
+            entry.grid(row=i, column=1, pady=5, padx=5)
+            entry.insert(0, current[key])
+            self.entries[key] = entry
+
+        btn_frame = ttk.Frame(main_frame)
+        btn_frame.grid(row=len(fields), column=0, columnspan=2, pady=20)
+        ttk.Button(btn_frame, text="সংরক্ষণ", command=self.save_product).pack(side=tk.LEFT, padx=5)
+        ttk.Button(btn_frame, text="বাতিল", command=self.window.destroy).pack(side=tk.LEFT, padx=5)
+
+    def save_product(self):
+        name = self.entries['name'].get()
+        sale_price = self.entries['sale'].get()
+
+        if not name or not sale_price:
+            messagebox.showerror("এরর", "নাম এবং মূল্য প্রয়োজন")
+            return
+
+        try:
+            result = self.product_manager.update_product(
+                int(self.product['id']),
+                barcode=self.entries['barcode'].get() or None,
+                name=name,
+                category=self.entries['category'].get() or None,
+                brand=self.entries['brand'].get() or None,
+                unit=self.entries['unit'].get() or 'pcs',
+                purchase_price=float(self.entries['purchase'].get() or 0),
+                sale_price=float(sale_price),
+                stock_quantity=int(self.entries['stock'].get() or 0)
+            )
+
+            if result['success']:
+                messagebox.showinfo("সফল", "পণ্য হালনাগাদ হয়েছে")
+                if self.callback:
+                    self.callback()
+                self.window.destroy()
+            else:
+                messagebox.showerror("ব্যর্থ", result['message'])
+        except Exception as e:
+            messagebox.showerror("এরর", str(e))
 
 class AddProductWindow:
     def __init__(self, parent, callback=None):

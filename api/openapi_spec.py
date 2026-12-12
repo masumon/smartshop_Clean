@@ -2,14 +2,24 @@
 SmartShop POS - OpenAPI/Swagger Specification
 API documentation এবং interactive API explorer
 """
+import os
+import sys
+
+try:
+    from version import __version__
+except ImportError:  # run from inside api/ — version.py is in the repo root
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from version import __version__
+
 
 def get_openapi_spec() -> dict:
     """OpenAPI 3.0 specification return করুন"""
     return {
+        # "openapi" is the specification format version, not the app version.
         "openapi": "3.0.0",
         "info": {
             "title": "SmartShop POS API",
-            "version": "3.0.0",
+            "version": __version__,
             "description": "Complete POS system API for SmartShop",
             "contact": {
                 "name": "SmartShop Support",

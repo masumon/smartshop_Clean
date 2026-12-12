@@ -408,6 +408,74 @@ class FinancialAnalytics:
             logger.error(f"Error getting expense breakdown: {e}")
             return {}
 
+    def get_daily_profit(self, start_date: str = None,
+                         end_date: str = None) -> List[Dict]:
+        """Per-day profit series for charts: revenue - COGS - expenses.
+
+        Real rows from the DB; every day in the range is present (zeros
+        when nothing happened) so a chart never shows invented points.
+        COGS uses each product's current purchase_price (see
+        report.finance_report for the caveat).
+        """
+        from datetime import datetime as _dt, timedelta as _td
+        if not start_date:
+            start_date = (_dt.now() - _td(days=30)).strftime('%Y-%m-%d')
+        if not end_date:
+            end_date = _dt.now().strftime('%Y-%m-%d')
+        try:
+            revenue = self.db.fetch_all(
+                "SELECT DATE(created_at) AS day, "
+                "SUM(total_amount) AS revenue FROM sales "
+                "WHERE DATE(created_at) BETWEEN ? AND ? "
+                "AND (status IS NULL OR status NOT IN "
+                "('cancelled', 'void', 'refunded')) "
+                "GROUP BY DATE(created_at)", (start_date, end_date))
+            cogs = self.db.fetch_all(
+                "SELECT DATE(s.created_at) AS day, "
+                "SUM(si.quantity * p.purchase_price) AS cogs "
+                "FROM sale_items si JOIN sales s ON si.sale_id = s.id "
+                "JOIN products p ON si.product_id = p.id "
+                "WHERE DATE(s.created_at) BETWEEN ? AND ? "
+                "AND (s.status IS NULL OR s.status NOT IN "
+                "('cancelled', 'void', 'refunded')) "
+                "GROUP BY DATE(s.created_at)", (start_date, end_date))
+            expenses = self.db.fetch_all(
+                "SELECT DATE(COALESCE(expense_date, created_at)) AS day, "
+                "SUM(amount) AS expenses FROM expenses "
+                "WHERE DATE(COALESCE(expense_date, created_at)) "
+                "BETWEEN ? AND ? "
+                "GROUP BY DATE(COALESCE(expense_date, created_at))",
+                (start_date, end_date))
+            by_day = {}
+            for row in revenue:
+                by_day.setdefault(row['day'], {})['revenue'] = \
+                    row['revenue'] or 0
+            for row in cogs:
+                by_day.setdefault(row['day'], {})['cogs'] = row['cogs'] or 0
+            for row in expenses:
+                by_day.setdefault(row['day'], {})['expenses'] = \
+                    row['expenses'] or 0
+            start = _dt.strptime(start_date, '%Y-%m-%d').date()
+            end = _dt.strptime(end_date, '%Y-%m-%d').date()
+            series, day = [], start
+            while day <= end:
+                values = by_day.get(day.isoformat(), {})
+                rev = values.get('revenue', 0)
+                cost = values.get('cogs', 0)
+                exp = values.get('expenses', 0)
+                series.append({
+                    'date': day.isoformat(),
+                    'revenue': round(rev, 2),
+                    'cogs': round(cost, 2),
+                    'expenses': round(exp, 2),
+                    'net_profit': round(rev - cost - exp, 2),
+                })
+                day += _td(days=1)
+            return series
+        except Exception as e:
+            logger.error(f"Error getting daily profit: {e}")
+            return []
+
 
 class AnalyticsDashboard:
     """সম্পূর্ণ অ্যানালিটিক্স ড্যাশবোর্ড"""
@@ -439,7 +507,8 @@ class AnalyticsDashboard:
             },
             'financial': {
                 'summary': self.financial.get_financial_summary(),
-                'expenses': self.financial.get_expense_breakdown()
+                'expenses': self.financial.get_expense_breakdown(),
+                'daily_profit': self.financial.get_daily_profit()
             }
         }
 

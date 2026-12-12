@@ -4,6 +4,9 @@ CSRF প্রোটেকশন এবং নিরাপত্তা middlewar
 """
 import secrets
 import logging
+import time
+import threading
+from collections import defaultdict, deque
 from functools import wraps
 from flask import request, session, jsonify
 
@@ -37,7 +40,7 @@ class CSRFProtection:
 
         if session_id:
             _csrf_tokens[session_id] = token
-            logger.debug(f"Generated CSRF token for session: {session_id}")
+            logger.debug("Generated CSRF token")
 
         return token
 
@@ -58,14 +61,14 @@ class CSRFProtection:
             return False
 
         if not session_id or session_id not in _csrf_tokens:
-            logger.warning(f"CSRF session not found: {session_id}")
+            logger.warning("CSRF session not found")
             return False
 
         stored_token = _csrf_tokens.get(session_id)
         is_valid = secrets.compare_digest(token, stored_token)
 
         if not is_valid:
-            logger.warning(f"CSRF token mismatch for session: {session_id}")
+            logger.warning("CSRF token mismatch")
 
         return is_valid
 
@@ -177,33 +180,32 @@ def require_auth(f):
     return decorated_function
 
 
+_rate_limit_hits = defaultdict(deque)
+_rate_limit_lock = threading.Lock()
+
 def rate_limit(max_requests=100, window_seconds=60):
-    """
-    Rate limiting decorator
+    """Simple in-memory rate limiting decorator (per IP + path).
 
-    নির্দিষ্ট সময়ে সর্বোচ্চ requests সীমিত করে
-
-    Usage:
-        @app.route('/api/endpoint')
-        @rate_limit(max_requests=50, window_seconds=60)
-        def endpoint():
-            return jsonify({'status': 'ok'})
+    Real enforcement for a single process; a shared store can replace
+    this when the online API is scaled out in a later step.
     """
     def decorator(f):
         @wraps(f)
         def decorated_function(*args, **kwargs):
-            # Production এ Redis থেকে rate limit check করুন
-            # এখানে সরল implementation
-            client_ip = request.remote_addr
-            key = f"rate_limit:{client_ip}:{request.path}"
-
-            # এই বাস্তবায়ন production ready নয়
-            # Redis সহ proper rate limiting এর জন্য:
-            # - redis.incr(key)
-            # - redis.expire(key, window_seconds)
-
+            key = f"{request.remote_addr or 'unknown'}:{request.path}"
+            now = time.monotonic()
+            with _rate_limit_lock:
+                hits = _rate_limit_hits[key]
+                while hits and hits[0] <= now - window_seconds:
+                    hits.popleft()
+                if len(hits) >= max_requests:
+                    return jsonify({
+                        'success': False,
+                        'message': 'Too many requests',
+                        'error': 'rate_limited',
+                    }), 429
+                hits.append(now)
             return f(*args, **kwargs)
-
         return decorated_function
     return decorator
 

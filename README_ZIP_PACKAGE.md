@@ -1,12 +1,15 @@
 # SmartShop POS v5.0.0 - ZIP-READY DELIVERY PACKAGE
 
-**Status:** ✅ **PRODUCTION READY - ZIP FOR DISTRIBUTION**
+> **সত্য অবস্থা (2026-12-11):** নিচের পুরনো দাবি আর নির্ভরযোগ্য নয়। বর্তমান অবস্থা, বাকি কাজ (ABO লাইভ অনুমতি, বাইরের সার্ভিসের key, অনলাইন লাইভ ডিপ্লয়, মালিকের PC-তে EXE/চোখে-দেখা প্রমাণ) — সব README.md-তে দেখুন।
+
+
+**Status:** ⏳ লাইভ নয় — README.md দেখুন
 
 ---
 
 ## What You Have
 
-This is a **complete, production-ready Point of Sale system** ready to be zipped and deployed.
+This is a Point of Sale system (লাইভ অবস্থা README.md-তে; এখনো লাইভ নয়).
 
 - **39,272+ lines** of Python code
 - **200+ files** (all included)

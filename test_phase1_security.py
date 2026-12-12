@@ -426,12 +426,19 @@ def test_required_files():
     try:
         base_dir = Path(__file__).parent
 
-        # Test 7.1: .env exists
-        env_exists = (base_dir / ".env").exists()
+        # Test 7.1: a real .env must NOT be required (secrets come from the
+        # environment and fail closed when absent); if one exists locally it
+        # must be gitignored so it can never be committed.
+        gitignore = base_dir / ".gitignore"
+        gitignore_lines = (
+            [line.strip() for line in gitignore.read_text().splitlines()]
+            if gitignore.exists() else []
+        )
+        env_protected = ".env" in gitignore_lines
         results.add_test(
-            ".env file exists",
-            env_exists,
-            "(development configuration)"
+            ".env not required and gitignored if present",
+            env_protected,
+            "(secrets via environment; .env in .gitignore)"
         )
 
         # Test 7.2: .env.example exists

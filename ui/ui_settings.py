@@ -6,12 +6,152 @@ import json
 import os
 from pathlib import Path
 
+# --- Step 4 permission gate -------------------------------------------------
+# Sensitive windows accept optional current_user/user_data/actor_id so old
+# parent-only calls still open the screen, but a sensitive action with no
+# known identity is honestly permission-pending/denied, never silently
+# allowed. Checks go through auth.permissions defensively (lazy import,
+# fail closed on any error).
+def _resolve_actor(current_user=None, user_data=None, actor_id=None):
+    """Normalize optional actor identity; unknown identity stays unknown."""
+    source = current_user if current_user is not None else user_data
+    role = permissions = username = None
+    if isinstance(source, bool):
+        source = None
+    if isinstance(source, int):
+        if actor_id is None:
+            actor_id = source
+    elif isinstance(source, dict):
+        if actor_id is None:
+            actor_id = source.get('id', source.get('user_id'))
+        role = source.get('role_name') or source.get('role')
+        permissions = source.get('permissions')
+        username = source.get('username')
+    elif source is not None:
+        if actor_id is None:
+            actor_id = getattr(source, 'id', getattr(source, 'user_id', None))
+        role = getattr(source, 'role_name', None) or getattr(source, 'role', None)
+        permissions = getattr(source, 'permissions', None)
+        username = getattr(source, 'username', None)
+    if role is not None:
+        role = str(getattr(role, 'value', role)).strip() or None
+    return {'actor_id': actor_id, 'role': role,
+            'permissions': permissions, 'username': username}
+
+
+def _actor_permission(actor, *permissions):
+    """(allowed, identity_pending) for any-of `permissions`; fail closed."""
+    actor = actor or {}
+    if (actor.get('actor_id') is None and not actor.get('role')
+            and not actor.get('permissions')):
+        return False, True
+    for permission in permissions:
+        allowed = None
+        if actor.get('actor_id') is not None:
+            try:
+                from auth.permissions import check_permission
+                allowed = bool(check_permission(actor['actor_id'], permission))
+            except Exception:
+                allowed = None  # fall through to role data below
+        if allowed is None:
+            try:
+                from auth.permissions import role_has_permission
+                allowed = bool(role_has_permission(
+                    actor.get('role'), permission, actor.get('permissions')))
+            except Exception:
+                allowed = False
+        if allowed:
+            return True, False
+    return False, False
+
+
+def _require_actor_permission(actor, *permissions):
+    """True only when allowed; else show honest pending/denied message."""
+    allowed, pending = _actor_permission(actor, *permissions)
+    if allowed:
+        return True
+    needed = ' / '.join(permissions)
+    if pending:
+        messagebox.showwarning(
+            "অনুমতি বাকি / permission pending",
+            "অনুমতি বাকি / permission pending — বর্তমান ইউজারের পরিচয় "
+            f"পাওয়া যায়নি, তাই এই কাজ করা যাবে না। (প্রয়োজন: {needed})")
+    else:
+        messagebox.showwarning(
+            "অনুমতি নেই / permission denied",
+            "অনুমতি নেই / permission denied — এই কাজের অনুমতি আপনার "
+            f"নেই। (প্রয়োজন: {needed})")
+    return False
+
+
+
+# --- Settings persistence (Step 3) ------------------------------------------
+# Non-secret settings persist in the DB `settings` table and are loaded back
+# into the UI fields and the settings module on open. Secrets are never
+# loaded, shown, or saved in plaintext: secret entries stay empty/masked
+# (pending = supply via environment), legacy plaintext secret rows are
+# ignored on load and scrubbed on save.
+_SECRET_MARKERS = ('secret', 'password', 'passwd', 'api_key', 'app_key',
+                   'private_key', 'access_token', 'auth_token', 'credential')
+
+
+def _is_secret_key(key):
+    """True for keys whose value must never be shown or stored plaintext."""
+    lowered = str(key).lower()
+    return any(marker in lowered for marker in _SECRET_MARKERS)
+
+
+def _parse_bool(value):
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+_CATEGORY_PREFIXES = (
+    ('shop_', 'shop'), ('company_', 'shop'), ('tin_', 'shop'),
+    ('bin_', 'shop'), ('app_developer', 'shop'), ('currency', 'financial'),
+    ('tax_', 'financial'), ('enable_tax', 'financial'), ('sms_', 'sms'),
+    ('bkash_', 'payment'), ('nagad_', 'payment'), ('rocket_', 'payment'),
+    ('payment_', 'payment'), ('smtp_', 'email'), ('email_', 'email'),
+    ('ai_', 'ai'), ('cloud_', 'cloud'), ('api_', 'api'), ('jwt_', 'api'),
+    ('backup_', 'backup'), ('auto_backup', 'backup'),
+    ('feature_', 'features'), ('report_', 'report'), ('theme_', 'ui'),
+    ('window_', 'ui'), ('loyalty_', 'loyalty'), ('points_', 'loyalty'),
+    ('printer_', 'printer'), ('paper_', 'printer'),
+    ('thermal_', 'printer'), ('auto_print', 'printer'),
+    ('session_', 'security'), ('max_login', 'security'),
+    ('low_stock', 'inventory'), ('out_of_stock', 'inventory'),
+    ('stock_', 'inventory'),
+)
+
+
+def _category_for(key):
+    for prefix, category in _CATEGORY_PREFIXES:
+        if str(key).startswith(prefix):
+            return category
+    return 'general'
+
+
 class SettingsWindow:
-    def __init__(self, parent):
+    def __init__(self, parent, current_user=None, user_data=None, actor_id=None,
+                 db_manager=None):
+        # Optional actor identity; parent-only calls still open the screen,
+        # but settings save / backup / restore then show permission
+        # pending/denied instead of silently allowing. db_manager is
+        # injectable so tests (or another DB) need not touch the shop DB.
+        self.actor = _resolve_actor(current_user, user_data, actor_id)
+        self.current_user = current_user if current_user is not None else user_data
+        self.actor_id = self.actor['actor_id']
+        self._db_manager = db_manager
+        self.load_error = None
+        self.loaded_settings = {}
         self.window = tk.Toplevel(parent)
         self.window.title("সেটিংস - SmartShop POS")
         self.window.geometry("1200x750")
-        self.window.state('zoomed')  # Maximize window
+        try:
+            self.window.state('zoomed')  # Maximize window (Windows)
+        except tk.TclError:
+            pass  # 'zoomed' unsupported on some platforms; geometry stands
 
         # Store entry widgets for later access
         self.entries = {}
@@ -117,6 +257,9 @@ class SettingsWindow:
             entry = ttk.Entry(frame, width=50, font=('Arial', 11))
             entry.insert(0, value)
             entry.grid(row=i, column=1, pady=10, padx=5, sticky=tk.EW)
+            if _is_secret_key(key):
+                entry.config(show='*')
+                entry.delete(0, tk.END)  # secret pending: never prefilled
             self.entries[key] = entry
 
         frame.grid_columnconfigure(1, weight=1)
@@ -149,6 +292,9 @@ class SettingsWindow:
             entry = ttk.Entry(session_frame, width=20, font=('Arial', 10))
             entry.insert(0, str(value))
             entry.grid(row=i, column=1, pady=8, padx=5)
+            if _is_secret_key(key):
+                entry.config(show='*')
+                entry.delete(0, tk.END)  # secret pending: never prefilled
             self.entries[key] = entry
 
     def setup_financial_tab(self, parent):
@@ -168,6 +314,9 @@ class SettingsWindow:
             entry = ttk.Entry(frame, width=30, font=('Arial', 11))
             entry.insert(0, value)
             entry.grid(row=i, column=1, pady=10, padx=5)
+            if _is_secret_key(key):
+                entry.config(show='*')
+                entry.delete(0, tk.END)  # secret pending: never prefilled
             self.entries[key] = entry
 
         # Tax Enable Checkbox
@@ -209,6 +358,9 @@ class SettingsWindow:
             entry = ttk.Entry(frame, width=30, font=('Arial', 10))
             entry.insert(0, value)
             entry.grid(row=i, column=1, pady=10, padx=5)
+            if _is_secret_key(key):
+                entry.config(show='*')
+                entry.delete(0, tk.END)  # secret pending: never prefilled
             self.entries[key] = entry
 
         # Test SMS Button
@@ -252,6 +404,9 @@ class SettingsWindow:
             entry = ttk.Entry(bkash_frame, width=40, font=('Arial', 9))
             entry.insert(0, value)
             entry.grid(row=i, column=1, pady=5, padx=5)
+            if _is_secret_key(key):
+                entry.config(show='*')
+                entry.delete(0, tk.END)  # secret pending: never prefilled
             self.entries[key] = entry
 
         # Nagad Settings
@@ -265,7 +420,9 @@ class SettingsWindow:
 
         nagad_fields = [
             ("nagad_merchant_id", "Merchant ID:", settings.NAGAD_MERCHANT_ID),
-            ("nagad_merchant_number", "Merchant Number:", settings.NAGAD_MERCHANT_NUMBER),
+            # settings.py has no NAGAD_MERCHANT_NUMBER; field kept, DB load fills it
+            ("nagad_merchant_number", "Merchant Number:",
+             getattr(settings, 'NAGAD_MERCHANT_NUMBER', '')),
         ]
 
         for i, (key, label, value) in enumerate(nagad_fields, start=1):
@@ -274,6 +431,9 @@ class SettingsWindow:
             entry = ttk.Entry(nagad_frame, width=40, font=('Arial', 9))
             entry.insert(0, value)
             entry.grid(row=i, column=1, pady=5, padx=5)
+            if _is_secret_key(key):
+                entry.config(show='*')
+                entry.delete(0, tk.END)  # secret pending: never prefilled
             self.entries[key] = entry
 
         # Rocket Settings
@@ -309,6 +469,9 @@ class SettingsWindow:
                             show='*' if 'password' in key else '')
             entry.insert(0, value)
             entry.grid(row=i, column=1, pady=10, padx=5)
+            if _is_secret_key(key):
+                entry.config(show='*')
+                entry.delete(0, tk.END)  # secret pending: never prefilled
             self.entries[key] = entry
 
         tk.Button(frame, text="📧 টেস্ট ইমেইল পাঠান", font=('Arial', 10),
@@ -344,6 +507,9 @@ class SettingsWindow:
             entry = ttk.Entry(frame, width=30, font=('Arial', 10))
             entry.insert(0, value)
             entry.grid(row=i, column=1, pady=10, padx=5)
+            if _is_secret_key(key):
+                entry.config(show='*')
+                entry.delete(0, tk.END)  # secret pending: never prefilled
             self.entries[key] = entry
 
     def setup_loyalty_tab(self, parent):
@@ -367,6 +533,9 @@ class SettingsWindow:
             entry = ttk.Entry(frame, width=20, font=('Arial', 10))
             entry.insert(0, value)
             entry.grid(row=i, column=1, pady=10, padx=5)
+            if _is_secret_key(key):
+                entry.config(show='*')
+                entry.delete(0, tk.END)  # secret pending: never prefilled
             self.entries[key] = entry
 
     def setup_inventory_tab(self, parent):
@@ -387,6 +556,9 @@ class SettingsWindow:
             entry = ttk.Entry(frame, width=20, font=('Arial', 10))
             entry.insert(0, value)
             entry.grid(row=i, column=1, pady=10, padx=5)
+            if _is_secret_key(key):
+                entry.config(show='*')
+                entry.delete(0, tk.END)  # secret pending: never prefilled
             self.entries[key] = entry
 
     def setup_ai_tab(self, parent):
@@ -417,6 +589,9 @@ class SettingsWindow:
             entry = ttk.Entry(frame, width=40, font=('Arial', 10))
             entry.insert(0, value)
             entry.grid(row=i, column=1, pady=10, padx=5)
+            if _is_secret_key(key):
+                entry.config(show='*')
+                entry.delete(0, tk.END)  # secret pending: never prefilled
             self.entries[key] = entry
 
     def setup_cloud_tab(self, parent):
@@ -448,6 +623,9 @@ class SettingsWindow:
             entry = ttk.Entry(frame, width=40, font=('Arial', 10))
             entry.insert(0, value)
             entry.grid(row=i, column=1, pady=10, padx=5)
+            if _is_secret_key(key):
+                entry.config(show='*')
+                entry.delete(0, tk.END)  # secret pending: never prefilled
             self.entries[key] = entry
 
     def setup_api_tab(self, parent):
@@ -474,6 +652,9 @@ class SettingsWindow:
             entry = ttk.Entry(frame, width=40, font=('Arial', 10))
             entry.insert(0, value)
             entry.grid(row=i, column=1, pady=10, padx=5)
+            if _is_secret_key(key):
+                entry.config(show='*')
+                entry.delete(0, tk.END)  # secret pending: never prefilled
             self.entries[key] = entry
     
     def setup_backup_tab(self, parent):
@@ -498,6 +679,9 @@ class SettingsWindow:
             entry = ttk.Entry(frame, width=20, font=('Arial', 10))
             entry.insert(0, value)
             entry.grid(row=i, column=1, pady=10, padx=5)
+            if _is_secret_key(key):
+                entry.config(show='*')
+                entry.delete(0, tk.END)  # secret pending: never prefilled
             self.entries[key] = entry
 
         # Backup Actions
@@ -537,6 +721,9 @@ class SettingsWindow:
             entry = ttk.Entry(frame, width=20, font=('Arial', 10))
             entry.insert(0, value)
             entry.grid(row=i, column=1, pady=10, padx=5)
+            if _is_secret_key(key):
+                entry.config(show='*')
+                entry.delete(0, tk.END)  # secret pending: never prefilled
             self.entries[key] = entry
 
         # Theme Colors
@@ -618,14 +805,149 @@ class SettingsWindow:
     
     # ==================== Helper Methods ====================
 
+    def _get_db(self):
+        if getattr(self, '_db_manager', None) is not None:
+            return self._db_manager
+        from db import get_db_manager
+        return get_db_manager()
+
+    def _settings_schema(self, db):
+        """(key_col, value_col, columns) for the settings table.
+
+        Defensive across schema variants in this repo: simple
+        (key, value, updated_at), v3 (key, value, category, description,
+        timestamps) and security/settings_db (category NOT NULL, key,
+        value, type, locked, description, timestamps) -- plus
+        setting_key/setting_value style aliases. Creates a compatible
+        superset table when missing, and adds a missing key/value column
+        to a partial legacy table instead of failing.
+        """
+        rows = db.fetch_all("PRAGMA table_info(settings)") or []
+        if not rows:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS settings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    category TEXT NOT NULL DEFAULT 'general',
+                    key TEXT UNIQUE NOT NULL,
+                    value TEXT,
+                    type TEXT DEFAULT 'string',
+                    locked INTEGER DEFAULT 0,
+                    description TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            rows = db.fetch_all("PRAGMA table_info(settings)") or []
+        columns = {str(row['name']).lower(): row for row in rows}
+        key_col = next((c for c in ('key', 'setting_key', 'name', 'config_key')
+                        if c in columns), None)
+        value_col = next((c for c in ('value', 'setting_value', 'config_value')
+                          if c in columns), None)
+        altered = False
+        if key_col is None:
+            db.execute('ALTER TABLE settings ADD COLUMN "key" TEXT')
+            key_col, altered = 'key', True
+        if value_col is None:
+            db.execute('ALTER TABLE settings ADD COLUMN "value" TEXT')
+            value_col, altered = 'value', True
+        if altered:
+            rows = db.fetch_all("PRAGMA table_info(settings)") or []
+            columns = {str(row['name']).lower(): row for row in rows}
+        return key_col, value_col, columns
+
+    def _apply_to_module(self, key, value):
+        """Mirror one saved non-secret value into the settings module."""
+        if _is_secret_key(key):
+            return
+        if key.startswith('feature_'):
+            features = getattr(settings, 'FEATURES', None)
+            if isinstance(features, dict):
+                features[key[len('feature_'):]] = _parse_bool(value)
+            return
+        attr = key.upper()
+        if not hasattr(settings, attr):
+            return
+        current = getattr(settings, attr)
+        try:
+            if isinstance(current, bool):
+                coerced = _parse_bool(value)
+            elif isinstance(current, int):
+                coerced = int(float(value))
+            elif isinstance(current, float):
+                coerced = float(value)
+            elif isinstance(current, Path):
+                coerced = Path(str(value))
+            else:
+                coerced = str(value)
+        except (TypeError, ValueError):
+            return  # UI keeps the saved text; module keeps its old value
+        setattr(settings, attr, coerced)
+
+    def _collect_values(self):
+        """All non-secret UI values as strings, keyed like the DB rows."""
+        values = {}
+        for key, entry in self.entries.items():
+            if not _is_secret_key(key):
+                values[key] = entry.get()
+        for key, var in self.checkboxes.items():
+            if not _is_secret_key(key):
+                values[key] = str(bool(var.get()))
+        for key, combo in self.combos.items():
+            if not _is_secret_key(key):
+                values[key] = combo.get()
+        return values
+
     def load_settings(self):
-        """Load current settings from settings.py"""
-        # Settings are already loaded from module
-        # This can be extended to load from database
-        pass
+        """Load saved non-secret settings from DB into fields + module.
+
+        Runs on open (after tab setup). Secret entries are cleared/masked
+        and any legacy plaintext secret row is ignored. A DB failure keeps
+        the module defaults and records self.load_error instead of
+        blocking the window. Returns the loaded {key: value} dict.
+        """
+        for key, entry in self.entries.items():
+            if _is_secret_key(key):
+                try:
+                    entry.config(show='*')
+                    entry.delete(0, tk.END)
+                except Exception:
+                    pass
+        self.load_error = None
+        try:
+            db = self._get_db()
+            key_col, value_col, _columns = self._settings_schema(db)
+            rows = db.fetch_all(
+                f'SELECT "{key_col}" AS k, "{value_col}" AS v FROM settings'
+            ) or []
+        except Exception as exc:
+            self.load_error = str(exc)
+            self.loaded_settings = {}
+            return {}
+        loaded = {}
+        for row in rows:
+            key, value = row.get('k'), row.get('v')
+            if key is None or value is None:
+                continue
+            key, value = str(key), str(value)
+            if _is_secret_key(key):
+                continue  # never load/show a stored secret
+            loaded[key] = value
+            if key in self.entries:
+                entry = self.entries[key]
+                entry.delete(0, tk.END)
+                entry.insert(0, value)
+            if key in self.checkboxes:
+                self.checkboxes[key].set(_parse_bool(value))
+            if key in self.combos:
+                self.combos[key].set(value)
+            self._apply_to_module(key, value)
+        self.loaded_settings = loaded
+        return loaded
 
     def save_all_settings(self):
-        """Save all settings to settings.py and database"""
+        """Save all settings to database (manage_settings)"""
+        if not _require_actor_permission(self.actor, 'manage_settings'):
+            return
         try:
             # Update settings module
             self.update_settings_module()
@@ -633,94 +955,111 @@ class SettingsWindow:
             # Save to database if settings table exists
             self.save_to_database()
 
-            messagebox.showinfo("সফল", "সকল সেটিংস সফলভাবে সংরক্ষণ করা হয়েছে!\n\n"
-                              "নোট: কিছু পরিবর্তন পরবর্তী রিস্টার্টে কার্যকর হবে।")
+            # Reload from DB so the screen shows exactly what persisted
+            # (and any typed secret is cleared back to masked/pending).
+            self.load_settings()
+
+            messagebox.showwarning("আংশিক সংরক্ষণ", "শুধু গোপন নয় এমন সেটিংস ডাটাবেসে রাখা হয়েছে।\n"
+                              "গোপন কী/পাসওয়ার্ড সংরক্ষণ করা হয়নি; সেগুলো environment-এ দিতে হবে।")
         except Exception as e:
             messagebox.showerror("ত্রুটি", f"সেটিংস সংরক্ষণে সমস্যা:\n{str(e)}")
 
     def update_settings_module(self):
-        """Update settings.py file with new values"""
-        settings_file = Path(settings.BASE_DIR) / 'settings.py'
+        """Mirror non-secret UI values into the settings module.
 
-        # Read current settings file
-        with open(settings_file, 'r', encoding='utf-8') as f:
-            lines = f.readlines()
-
-        # Update values in memory
-        updates = {}
-
-        # Shop info
-        updates['SHOP_NAME'] = self.entries.get('shop_name', '').get() if 'shop_name' in self.entries else settings.SHOP_NAME
-        updates['SHOP_ADDRESS'] = self.entries.get('shop_address', '').get() if 'shop_address' in self.entries else settings.SHOP_ADDRESS
-        updates['SHOP_PHONE'] = self.entries.get('shop_phone', '').get() if 'shop_phone' in self.entries else settings.SHOP_PHONE
-        updates['SHOP_EMAIL'] = self.entries.get('shop_email', '').get() if 'shop_email' in self.entries else settings.SHOP_EMAIL
-        updates['COMPANY_NAME'] = self.entries.get('company_name', '').get() if 'company_name' in self.entries else settings.COMPANY_NAME
-        updates['TIN_NUMBER'] = self.entries.get('tin_number', '').get() if 'tin_number' in self.entries else settings.TIN_NUMBER
-        updates['BIN_NUMBER'] = self.entries.get('bin_number', '').get() if 'bin_number' in self.entries else settings.BIN_NUMBER
-
-        # Apply updates to settings module
-        for key, value in updates.items():
-            setattr(settings, key, value)
-
-        # Update checkboxes
-        if 'sms_enabled' in self.checkboxes:
-            settings.SMS_ENABLED = self.checkboxes['sms_enabled'].get()
-        if 'email_enabled' in self.checkboxes:
-            settings.EMAIL_ENABLED = self.checkboxes['email_enabled'].get()
-        if 'loyalty_enabled' in self.checkboxes:
-            settings.LOYALTY_ENABLED = self.checkboxes['loyalty_enabled'].get()
-
-        # Update file (simplified - just update module for now)
-        # Full file rewrite would require more sophisticated parsing
+        The DB (save_to_database) is the persistence layer; settings.py
+        itself is not rewritten. (manage_settings required)
+        """
+        allowed, pending = _actor_permission(self.actor, 'manage_settings')
+        if not allowed:
+            raise PermissionError(
+                'permission pending: current user identity unknown'
+                if pending else 'permission denied: manage_settings required')
+        for key, value in self._collect_values().items():
+            self._apply_to_module(key, value)
 
     def save_to_database(self):
-        """Save settings to database"""
-        try:
-            from db import get_db_manager
-            db = get_db_manager()
+        """Persist non-secret settings to the DB settings table.
 
-            # Create settings table if not exists
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS settings (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    key TEXT UNIQUE NOT NULL,
-                    value TEXT,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
+        Upserts by key across schema variants (see _settings_schema),
+        fills NOT NULL columns a variant requires (e.g. category), and
+        scrubs any legacy plaintext secret rows. Returns saved values.
+        (manage_settings required)
+        """
+        allowed, pending = _actor_permission(self.actor, 'manage_settings')
+        if not allowed:
+            raise PermissionError(
+                'permission pending: current user identity unknown'
+                if pending else 'permission denied: manage_settings required')
+        db = self._get_db()
+        key_col, value_col, columns = self._settings_schema(db)
 
-            # Save all settings
-            for key, entry in self.entries.items():
-                value = entry.get()
-                db.execute("""
-                    INSERT OR REPLACE INTO settings (key, value, updated_at)
-                    VALUES (?, ?, CURRENT_TIMESTAMP)
-                """, (key, value))
+        select_sql = f'SELECT "{key_col}" AS k'
+        if 'category' in columns:
+            select_sql += ', "category" AS cat'
+        existing = {}
+        for row in db.fetch_all(select_sql + ' FROM settings') or []:
+            if row.get('k') is not None:
+                existing[str(row['k'])] = row.get('cat')
 
-            # Save checkboxes
-            for key, var in self.checkboxes.items():
-                value = str(var.get())
-                db.execute("""
-                    INSERT OR REPLACE INTO settings (key, value, updated_at)
-                    VALUES (?, ?, CURRENT_TIMESTAMP)
-                """, (key, value))
+        # Secrets are never stored plaintext; remove legacy rows if any.
+        for key in [k for k in existing if _is_secret_key(k)]:
+            db.execute(f'DELETE FROM settings WHERE "{key_col}" = ?', (key,))
+            del existing[key]
 
-            # Save combos
-            for key, combo in self.combos.items():
-                value = combo.get()
-                db.execute("""
-                    INSERT OR REPLACE INTO settings (key, value, updated_at)
-                    VALUES (?, ?, CURRENT_TIMESTAMP)
-                """, (key, value))
-
-        except Exception as e:
-            print(f"Database save error: {e}")
+        values = self._collect_values()
+        for key, value in values.items():
+            type_name = 'boolean' if key in self.checkboxes else 'string'
+            if key in existing:
+                sets = [f'"{value_col}" = ?']
+                params = [value]
+                if 'category' in columns and not existing[key]:
+                    sets.append('"category" = ?')
+                    params.append(_category_for(key))
+                if 'type' in columns:
+                    sets.append('"type" = ?')
+                    params.append(type_name)
+                if 'updated_at' in columns:
+                    sets.append('"updated_at" = CURRENT_TIMESTAMP')
+                params.append(key)
+                db.execute(
+                    f'UPDATE settings SET {", ".join(sets)} '
+                    f'WHERE "{key_col}" = ?', tuple(params))
+            else:
+                insert = {key_col: key, value_col: value}
+                if 'category' in columns:
+                    insert['category'] = _category_for(key)
+                if 'type' in columns:
+                    insert['type'] = type_name
+                for name, info in columns.items():
+                    if name in insert or name in ('created_at', 'updated_at'):
+                        continue
+                    if info.get('pk'):
+                        continue
+                    if info.get('notnull') and info.get('dflt_value') is None:
+                        col_type = str(info.get('type') or '').upper()
+                        insert[name] = 0 if any(
+                            t in col_type
+                            for t in ('INT', 'REAL', 'NUM', 'BOOL')) else ''
+                names = list(insert)
+                placeholders = ['?'] * len(names)
+                for stamp in ('created_at', 'updated_at'):
+                    if stamp in columns:
+                        names.append(stamp)
+                        placeholders.append('CURRENT_TIMESTAMP')
+                db.execute(
+                    'INSERT INTO settings ({}) VALUES ({})'.format(
+                        ', '.join(f'"{n}"' for n in names),
+                        ', '.join(placeholders)),
+                    tuple(insert[n] for n in names if n in insert))
+        return values
 
     def open_user_management(self):
         """Open User Management Window"""
         try:
             from ui.ui_user_management import UserManagementWindow
-            UserManagementWindow(self.window)
+            UserManagementWindow(self.window, current_user=self.current_user,
+                                 actor_id=self.actor_id)
         except Exception as e:
             messagebox.showerror("ত্রুটি", f"ইউজার ম্যানেজমেন্ট খুলতে সমস্যা:\n{str(e)}")
 
@@ -750,7 +1089,9 @@ class SettingsWindow:
             self.entries['report_logo_path'].insert(0, filename)
 
     def create_backup(self):
-        """Create database backup"""
+        """Create database backup (manage_backup required)"""
+        if not _require_actor_permission(self.actor, 'manage_backup'):
+            return
         try:
             from backup_module.backup import BackupManager
             manager = BackupManager()
@@ -765,7 +1106,9 @@ class SettingsWindow:
             messagebox.showerror("ত্রুটি", f"ব্যাকআপ তৈরিতে সমস্যা:\n{str(e)}")
 
     def restore_backup(self):
-        """Restore database from backup"""
+        """Restore database from backup (manage_backup required)"""
+        if not _require_actor_permission(self.actor, 'manage_backup'):
+            return
         backup_file = filedialog.askopenfilename(
             title="ব্যাকআপ ফাইল নির্বাচন করুন",
             initialdir=settings.BACKUP_PATH,

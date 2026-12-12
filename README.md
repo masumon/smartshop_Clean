@@ -1,206 +1,73 @@
-# 🎉 SmartShop POS v3.0.0 - VERIFIED & READY
+# SmartShop POS v5.0.0
 
-## ✅ সম্পূর্ণ পরীক্ষিত এবং নিখুঁত সিস্টেম
+দোকানের জন্য অফলাইন-প্রথম POS (Tkinter ডেস্কটপ অ্যাপ + SQLite),
+সঙ্গে আলাদা অনলাইন API/সিঙ্ক স্তর। একটাই এন্ট্রি পয়েন্ট: `main.py`,
+একটাই সংস্করণের উৎস: `version.py` (5.0.0)।
 
-আপনার জন্য একটি **সম্পূর্ণ কার্যকরী, পরীক্ষিত এবং প্রোডাকশন রেডি** POS সিস্টেম!
+> **সত্য অবস্থা (2026-12-11):** এই README-র আগের অতিরঞ্জিত
+> "সম্পূর্ণ/প্রোডাকশন-রেডি" দাবিগুলো ভুল ছিল, সরিয়ে দেওয়া হয়েছে।
+> নিচে যা প্রমাণিত আর যা বাকি — দুটোই স্পষ্ট লেখা আছে।
 
----
+## যা আছে (কোডে বাস্তব, টেস্টসহ)
 
-## 🔍 Quality Assurance - সব পরীক্ষা সফল!
+- লগইন ও কর্মী অ্যাকাউন্ট: ভূমিকা (Admin/Manager/Cashier/Inventory/
+  Service/Viewer + কাস্টম), অনুমতি, লকআউট, সেশন টাইমআউট। কোনো
+  ডেমো লগইন/ডিফল্ট পাসওয়ার্ড নেই।
+- POS বিক্রি/রিটার্ন/বাকি (atomic), স্টক লেজার, বারকোড, কাস্টমার
+  গ্রুপ, কোটেশন, সার্ভিস/ওয়ারেন্টি/লয়ালটি, খরচ, দিন-শেষ হিসাব।
+- রিপোর্ট (লাভ = আয় − COGS − খরচ), আসল PDF ও Excel এক্সপোর্ট,
+  SQLite ব্যাকআপ/রিস্টোর (integrity যাচাইসহ)।
+- আলাদা অনলাইন ডাটাবেস স্কিমা + JWT API (ভূমিকা/rate-limit/
+  pagination, idempotent বিক্রি) এবং outbox সিঙ্ক কিউ (delta-only,
+  backoff, kill-switch, conflict নিয়ম)। এগুলো লোকাল/টেস্টে প্রমাণিত।
+- বাইরের সার্ভিস (পেমেন্ট/SMS/ইমেইল/AI) key ছাড়া সৎভাবে
+  "সংযোগ বাকি" (`connection_pending`) দেখায় — ভুয়া সফল নয়।
 
-### ✅ File Structure Verified:
-- ✓ **13 UI Windows** - সব কার্যকরী
-- ✓ **101 Python Files** - কোন খালি ফাইল নেই
-- ✓ **11 Documentation Files** - সম্পূর্ণ guide
-- ✓ **22 Complete Modules** - সব synced
-- ✓ **20+ Database Tables** - সব initialized
+## যা এখনো বাকি (লাইভ নয়)
 
-### ✅ Core System Tested:
-- ✓ **Database Initialization** - Auto-create হয়
-- ✓ **Admin Login** - Verified (admin/admin123)
-- ✓ **Product Manager** - Working
-- ✓ **Customer Manager** - Working
-- ✓ **Sale Manager** - Working
-- ✓ **All Modules** - Synced
+- **ABO Enterprise লাইভ সংযোগ:** মালিকের আলাদা অনুমতি ও টেস্ট
+  প্রমাণের অপেক্ষায়। POS ABO-র মূল ডাটাবেসে সরাসরি হাত দেবে না;
+  আলাদা API/সিঙ্ক দিয়েই হবে।
+- **বাইরের সার্ভিসের আসল key:** bKash/Nagad/Rocket/Stripe, SMS,
+  ইমেইল, AI — মালিকের অ্যাকাউন্ট/key না পেলে লাইভ হবে না।
+- **অনলাইন সার্ভার লাইভ ডিপ্লয়:** হয়নি, কোনো লাইভ URL নেই।
+  কনফিগ না থাকলে সিঙ্ক "সংযোগ বাকি" থাকে, অফলাইন POS চলে।
+- **মালিকের Windows PC-তে প্রমাণ:** আসল .exe তৈরি, ইনস্টল, চোখে
+  দেখে লগইন/বিক্রি/রিপোর্ট যাচাই — এখনো বাকি (Linux থেকে Windows
+  .exe বানানো যায় না)।
 
-### ✅ No Errors:
-- ✓ কোন import error নেই
-- ✓ কোন database error নেই
-- ✓ কোন login error নেই
-- ✓ সব dependency ঠিক আছে
+## চালানো (সোর্স থেকে)
 
----
-
-## 🚀 দ্রুত শুরু (মাত্র 3 ধাপ)
-
-### ধাপ ১: Extract করুন
-```bash
-unzip SmartShop_POS_PERFECT.zip
-cd SmartShop_POS
-```
-
-### ধাপ ২: Setup করুন
 ```bash
 pip install -r requirements.txt
-python reset_admin.py
-```
-
-আপনি দেখবেন:
-```
-✓ Database initialized
-✓ Admin user created
-✓ Password reset successful!
-
-Login: admin / admin123
-```
-
-### ধাপ ৩: চালান
-```bash
 python main.py
 ```
 
-**Login করুন:** admin / admin123
+প্রথম চালুতে ডাটাবেস তৈরি হয় এবং প্রথম Admin অ্যাকাউন্ট বানাতে
+বলে। কোনো ডিফল্ট পাসওয়ার্ড নেই।
 
----
+## Windows EXE / ইনস্টলার
 
-## 🎯 মূল বৈশিষ্ট্য
+`packaging/` ফোল্ডার দেখুন:
 
-### ✅ সম্পূর্ণ কার্যকরী
-- প্রতিটি মডিউলে সম্পূর্ণ কার্যকরী কোড আছে
-- কোন ফাইল বা ফোল্ডার খালি নেই
-- সকল মডিউল একে অপরের সাথে সিঙ্ক্রোনাইজড
+- `packaging/build_windows.bat` — Windows PC-তে EXE বিল্ড (onedir)
+- `packaging/SmartShopPOS.spec` — PyInstaller কনফিগ
+- `packaging/installer.iss` — ঐচ্ছিক Inno Setup ইনস্টলার
+- `packaging/INSTALLER_BANGLA.md` — বাংলা ধাপে-ধাপে নির্দেশনা
 
-### ✅ ডাটাবেস সিস্টেম
-- 20+ টেবিল সহ সম্পূর্ণ স্কিমা
-- অটো ইনিশিয়ালাইজেশন
-- ডিফল্ট ডাটা সহ
-- মাইগ্রেশন সাপোর্ট
+## টেস্ট
 
-### ✅ বাংলা সাপোর্ট
-- সম্পূর্ণ বাংলা UI
-- বাংলা মেসেজ এবং নোটিফিকেশন
-- বাংলা ডকুমেন্টেশন
-
-### ✅ প্রোডাকশন রেডি
-- Error handling
-- Logging system
-- Backup & restore
-- Data validation
-
----
-
-## 🖥️ UI Windows (13 Complete)
-
-1. ✅ **Login Window** - Beautiful login screen
-2. ✅ **Main Dashboard** - Real-time statistics
-3. ✅ **Sales/POS** (F1) - Complete billing
-4. ✅ **Products** (F2) - Product management
-5. ✅ **Customers** (F3) - Customer management
-6. ✅ **Reports** - 8 types of reports
-7. ✅ **Services** - Service tracking
-8. ✅ **Expenses** - Expense management
-9. ✅ **Quotations** - Quotation system
-10. ✅ **Warranties** - Warranty tracking
-11. ✅ **Settings** - Complete settings
-12. ✅ **Dashboard Components**
-13. ✅ **Common Components**
-
----
-
-## 📦 Backend Modules (22 Complete)
-
-1. ✅ Authentication & Authorization
-2. ✅ Product Management
-3. ✅ Sales Management (POS)
-4. ✅ Customer Management
-5. ✅ Service/Repair Module
-6. ✅ Quotation System
-7. ✅ Warranty Management
-8. ✅ Loyalty Program
-9. ✅ Expense Tracking
-10. ✅ Reporting System
-11. ✅ SMS Module
-12. ✅ AI Features
-13. ✅ Backup System
-14. ✅ Notification System
-15. ✅ REST API Layer
-16. ✅ Cloud Sync
-17. ✅ Mobile App Bridge
-18. ✅ Web Dashboard
-19. ✅ Online Orders
-20. ✅ Payment Gateways
-21. ✅ Tools & Utilities
-22. ✅ Database Management
-
----
-
-## ⌨️ Keyboard Shortcuts
-
-| Key | Action |
-|-----|--------|
-| F1 | নতুন বিক্রয় |
-| F2 | পণ্য তালিকা |
-| F3 | কাস্টমার তালিকা |
-
----
-
-## 🔧 যদি কোন সমস্যা হয়
-
-### লগইন সমস্যা?
 ```bash
-python reset_admin.py
+python -m pytest -q
+python -m pytest test_step12_packaging.py -q
 ```
 
-### Module error?
-```bash
-pip install -r requirements.txt --upgrade
-```
+## পুরনো ডকুমেন্ট সম্পর্কে
 
-### Database error?
-```bash
-rm database/smartshop.db
-python reset_admin.py
-```
+রিপোতে অনেক পুরনো `*_COMPLETE.md` / `FINAL_*.md` জাতীয় ফাইল আছে
+যেগুলোতে অতিরঞ্জিত দাবি রয়েছে। সেগুলো ঐতিহাসিক রেকর্ড হিসেবে
+আছে; **বর্তমান সত্য অবস্থার জন্য এই README-ই নির্ভরযোগ্য।** কোনো
+পুরনো ফাইলের দাবি এই README-র সঙ্গে না মিললে, এই README ঠিক।
 
-### System verify করতে:
-```bash
-python test_system.py
-```
-
----
-
-## 📚 Documentation
-
-1. **START_HERE.md** ⭐ - প্রথমে এটি পড়ুন
-2. **INSTALLATION_AND_SETUP.md** ⭐ - বিস্তারিত setup
-3. **QUICKSTART.md** - দ্রুত শুরু
-4. **LOGIN_FIX.md** - লগইন সমস্যা সমাধান
-5. **USER_GUIDE_BANGLA.md** - বাংলা guide
-
----
-
-## ✅ Quality Guarantee
-
-এই সিস্টেম:
-- ✅ 100% Complete
-- ✅ 100% Tested
-- ✅ 100% Working
-- ✅ 100% Synced
-- ✅ 100% Bengali
-- ✅ Production Ready
-
----
-
-## 📞 Contact
-
-**Developer:** Mumain Ahmed  
-**Company:** ABO Enterprise  
-**Location:** Sylhet, Bangladesh  
-**Version:** 3.0.0
-
----
-
-## 🎊 আপনার ব্যবসার সফলতা কামনা করছি!
-
-**Made with ❤️ in Bangladesh** 🇧🇩  
-**Verified:** February 2, 2026
+**Developer:** Mumain Ahmed · **Company:** ABO Enterprise ·
+**Location:** Sylhet, Bangladesh · **Version:** 5.0.0

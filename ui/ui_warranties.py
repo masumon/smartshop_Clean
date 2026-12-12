@@ -50,8 +50,8 @@ class WarrantiesWindow:
             for w in warranties:
                 status = "সক্রিয়" if w['is_active'] else "মেয়াদোত্তীর্ণ"
                 self.tree.insert('', 'end', values=(w['id'], w.get('product_name', 'N/A'), w.get('customer_name', 'N/A'), w['start_date'], w['end_date'], status))
-        except:
-            pass
+        except Exception as e:
+            messagebox.showerror("ত্রুটি", f"ওয়ারেন্টি লোড করতে ব্যর্থ: {str(e)}")
     
     def add_warranty(self):
         AddWarrantyWindow(self.window, callback=self.load_warranties)

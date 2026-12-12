@@ -174,27 +174,27 @@ class TestMobileAPI(unittest.TestCase):
 
     def test_mobile_api_endpoints(self):
         """Mobile API এন্ডপয়েন্ট define করা উচিত"""
-        try:
-            from api.mobile_api import mobile_bp
+        from flask import Flask
+        from api.mobile_api import mobile_bp
 
-            # Blueprint rules check করুন
-            rules = [rule.rule for rule in mobile_bp.url_map.iter_rules()]
+        # A Blueprint has no url_map of its own; register it on an app
+        # and inspect the app's rules.
+        app = Flask(__name__)
+        app.register_blueprint(mobile_bp)
+        rules = [rule.rule for rule in app.url_map.iter_rules()]
 
-            expected_endpoints = [
-                '/api/v1/mobile/auth/login',
-                '/api/v1/mobile/auth/logout',
-                '/api/v1/mobile/products/search',
-                '/api/v1/mobile/sales/create',
-                '/api/v1/mobile/sync/data'
-            ]
+        expected_endpoints = [
+            '/api/v1/mobile/auth/login',
+            '/api/v1/mobile/auth/logout',
+            '/api/v1/mobile/products/search',
+            '/api/v1/mobile/sales/create',
+            '/api/v1/mobile/sync/data'
+        ]
 
-            # সব endpoints থাকা উচিত (অন্তত কিছু)
-            self.assertGreater(len(rules), 0)
+        for endpoint in expected_endpoints:
+            self.assertIn(endpoint, rules)
 
-            print(f"✓ Mobile API has {len(rules)} endpoints")
-
-        except Exception as e:
-            self.fail(f"Mobile API endpoints check failed: {e}")
+        print(f"✓ Mobile API has {len(rules)} endpoints")
 
 
 class TestCloudIntegration(unittest.TestCase):

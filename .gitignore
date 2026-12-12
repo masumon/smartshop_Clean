@@ -29,6 +29,8 @@ build/
 
 # Database
 *.db
+*.db-wal
+*.db-shm
 *.sqlite3
 database/backups/*
 
@@ -67,3 +69,15 @@ prn
 aux
 com1
 lpt1
+
+# Test artifacts (Step 8: stray test-run PDF, never commit)
+x.pdf
+
+# Packaging / build artifacts (Step 12) - never commit built binaries
+packaging/dist/
+packaging/build/
+dist/installer/
+*.exe
+*.msi
+SmartShop-POS-*/
+# NOTE: packaging/SmartShopPOS.spec IS source and must stay tracked.

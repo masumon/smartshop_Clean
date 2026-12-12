@@ -1,6 +1,9 @@
 # 🏪 SmartShop POS - Enterprise Point of Sale System
 
-**Version:** 5.0.0 | **Edition:** Enterprise | **Status:** ✅ Production Ready
+> **সত্য অবস্থা (2026-12-11):** নিচের পুরনো দাবি আর নির্ভরযোগ্য নয়। বর্তমান অবস্থা, বাকি কাজ (ABO লাইভ অনুমতি, বাইরের সার্ভিসের key, অনলাইন লাইভ ডিপ্লয়, মালিকের PC-তে EXE/চোখে-দেখা প্রমাণ) — সব README.md-তে দেখুন।
+
+
+**Version:** 5.0.0 | **Edition:** Enterprise | **Status:** ⏳ লাইভ নয় — README.md দেখুন
 
 ---
 

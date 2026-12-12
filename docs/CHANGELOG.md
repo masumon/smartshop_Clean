@@ -1,5 +1,14 @@
 # SmartShop POS - Changelog
 
+## Version 5.0.0 (unreleased, 2026-12-11)
+
+- Steps 1-8 + packaging (Step 12): demo/fake removal, one entry point/version,
+  roles/permissions, real POS/reports/backup, separate online DB/API, outbox sync,
+  PyInstaller onedir packaging config + Bangla installer guide.
+- NOT live yet: ABO live connection (owner approval pending), external service
+  keys (payment/SMS/email/AI), live online deploy, owner-PC Windows EXE proof.
+- Older entries below are historical and may overstate readiness; see README.md.
+
 ## Version 3.0.0 (Current)
 
 ### New Features

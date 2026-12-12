@@ -7,11 +7,35 @@ Modern, secure login with developer credit locked at bottom right
 import tkinter as tk
 from tkinter import ttk, messagebox
 import threading
-import time
 from typing import Callable, Optional
 
-from modern_design import Colors, Typography, Effects, Icons, Spacing, ComponentStyles
+from ui.modern_design import Colors, Typography, Effects, Icons, Spacing, ComponentStyles
 from security import DeveloperCreditLock, PermissionManager, UserRole
+
+try:
+    from version import __version__
+except ImportError:  # run from inside ui/ — version.py is in the repo root
+    import os
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from version import __version__
+
+def _login_status_message(result):
+    """Bangla message for locked/disabled/must-change, else server message."""
+    if not isinstance(result, dict):
+        return None, False
+    user = result.get('user') if isinstance(result.get('user'), dict) else {}
+    def flag(*names):
+        return any(result.get(n) or user.get(n) for n in names)
+    if flag('is_locked', 'locked', 'account_locked'):
+        return "অ্যাকাউন্ট লক করা আছে — অ্যাডমিনের সাথে যোগাযোগ করুন।", False
+    if flag('is_disabled', 'disabled', 'account_disabled') or user.get('is_active') in (0, False):
+        return "অ্যাকাউন্ট নিষ্ক্রিয় করা আছে — অ্যাডমিনের সাথে যোগাযোগ করুন।", False
+    if flag('must_change_password', 'force_password_change',
+            'password_change_required', 'must_change'):
+        return "পাসওয়ার্ড বদলাতে হবে — প্রথম সুযোগে নতুন পাসওয়ার্ড দিন।", True
+    return result.get('message'), False
+
 
 
 class LoginScreen:
@@ -20,10 +44,13 @@ class LoginScreen:
     আধুনিক লগইন স্ক্রিন
     """
 
+    _remembered_username = ""  # username only, never the password
+
     def __init__(self, root: tk.Tk, on_login_success: Callable = None):
         """Initialize login screen"""
         self.root = root
         self.on_login_success = on_login_success
+        self.user = None
         self.root.title("SmartShop POS - Login")
         self.root.geometry("600x700")
         self.root.resizable(False, False)
@@ -89,7 +116,7 @@ class LoginScreen:
         # Version
         version_label = tk.Label(
             header_frame,
-            text="v5.0.0 - Enterprise Edition",
+            text=f"v{__version__} - Enterprise Edition",
             font=("Arial", 9),
             bg=Colors.BG_LIGHTER,
             fg=Colors.TEXT_LIGHT
@@ -121,7 +148,9 @@ class LoginScreen:
             relief=tk.FLAT
         )
         self.username_entry.pack(fill=tk.X, pady=(0, 15))
-        self.username_entry.insert(0, "admin")
+        if LoginScreen._remembered_username:
+            self.username_entry.insert(0, LoginScreen._remembered_username)
+        # password entry intentionally starts empty — never prefilled
 
         # Add border to entry
         self._add_entry_border(form_frame, self.username_entry)
@@ -149,7 +178,6 @@ class LoginScreen:
             show="•"
         )
         self.password_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        self.password_entry.insert(0, "password")
 
         # Show/Hide password toggle
         show_password_btn = tk.Button(
@@ -280,14 +308,17 @@ class LoginScreen:
 
     def _handle_login(self):
         """Handle login button click"""
-        username = self.username_entry.get()
+        username = self.username_entry.get().strip()
         password = self.password_entry.get()
+        self.password_entry.delete(0, tk.END)  # never keep typed password
+        # Remember-me stores the username only (in-process), never password
+        LoginScreen._remembered_username = username if self.remember_var.get() else ""
 
         if not username or not password:
             self.status_label.config(text="❌ Username and password required")
             return
 
-        # Simulate login process
+        # Real authentication against the local user database
         self._show_loading(True)
         self.login_btn.config(state=tk.DISABLED)
 
@@ -300,17 +331,33 @@ class LoginScreen:
         thread.start()
 
     def _perform_login(self, username: str, password: str):
-        """Simulate login authentication"""
-        time.sleep(1)  # Simulate network delay
-
-        # Mock validation
-        if username == "admin" and password == "password":
-            self.status_label.config(text="✅ Login successful! Redirecting...")
+        """Authenticate with the real local login manager (no mock auth)."""
+        try:
+            from auth.login import get_login_manager
+            login = getattr(get_login_manager(), 'login', None)
+            if not callable(login):
+                result = {'success': False,
+                          'message': 'সংযোগ বাকি / pending — লগইন সার্ভিস সংযুক্ত হয়নি।'}
+            else:
+                result = login(username, password)
+        except Exception:
+            result = {'success': False, 'message': 'লগইন করা যায়নি'}
+        if not isinstance(result, dict):
+            result = {'success': False, 'message': 'লগইন করা যায়নি'}
+        message, must_change = _login_status_message(result)
+        if result.get('success'):
+            self.user = result.get('user')
+            note = f" ⚠️ {message}" if (must_change and message) else ""
+            self.root.after(0, lambda: self.status_label.config(
+                text=f"✅ Login successful! Redirecting...{note}"))
             self.root.after(500, lambda: self._login_success())
         else:
-            self.status_label.config(text="❌ Invalid credentials")
-            self._show_loading(False)
-            self.login_btn.config(state=tk.NORMAL)
+            message = message or 'ভুল ইউজারনেম বা পাসওয়ার্ড'
+            def _fail():
+                self.status_label.config(text=f"❌ {message}")
+                self._show_loading(False)
+                self.login_btn.config(state=tk.NORMAL)
+            self.root.after(0, _fail)
 
     def _login_success(self):
         """Handle successful login"""

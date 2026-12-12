@@ -2,6 +2,10 @@
 SmartShop POS - Complete Integration Module
 সম্পূর্ণ সিস্টেম একীকরণ - ডেস্কটপ + ওয়েব + API
 Complete system integration for Desktop, Web Dashboard, and API endpoints
+
+Entry point: main.py is THE single desktop entry point; the desktop
+option here delegates to main.main(). Version comes from version.py,
+the single source of truth.
 """
 
 import os
@@ -9,6 +13,8 @@ import sys
 from pathlib import Path
 import logging
 from typing import Dict, Any
+
+from version import __version__
 
 # Configure logging
 logging.basicConfig(
@@ -25,7 +31,7 @@ class AppConfig:
     """Application configuration"""
 
     APP_NAME = "SmartShop POS"
-    APP_VERSION = "5.0.0"
+    APP_VERSION = __version__
     APP_ENVIRONMENT = "production"
     APP_EDITION = "Enterprise"
 
@@ -175,7 +181,8 @@ class SmartShopPOSIntegration:
     def _init_security(self) -> str:
         """Initialize security components"""
         try:
-            from security import init_security_system, verify_no_tampering
+            from security import verify_no_tampering
+            from security.init_security import init_security_system
 
             status = init_security_system(str(self.config.APP_ROOT))
             verify = verify_no_tampering()
@@ -219,63 +226,35 @@ class SmartShopPOSIntegration:
 
             self.status["desktop"] = {
                 "status": "ready",
-                "screens": 11,
+                "screens": len(SmartShopPOSDesktopApp.SCREENS),
+                "entry_point": "main.py",
                 "resolution": f"{self.config.DESKTOP_WINDOW_WIDTH}x{self.config.DESKTOP_WINDOW_HEIGHT}"
             }
 
-            return "READY (11 Screens)"
+            return f"READY ({len(SmartShopPOSDesktopApp.SCREENS)} Screens, entry: main.py)"
         except Exception as e:
             logger.error(f"Desktop app initialization failed: {e}")
             return f"ERROR: {e}"
 
     def _init_web(self) -> str:
-        """Initialize web dashboard"""
-        try:
-            # Would import Flask app here
-            # For now, just mark as ready
-
-            self.status["web"] = {
-                "status": "ready",
-                "host": self.config.WEB_HOST,
-                "port": self.config.WEB_PORT,
-                "url": f"http://{self.config.WEB_HOST}:{self.config.WEB_PORT}"
-            }
-
-            return f"READY - http://{self.config.WEB_HOST}:{self.config.WEB_PORT}"
-        except Exception as e:
-            logger.error(f"Web dashboard initialization failed: {e}")
-            return f"ERROR: {e}"
+        """Web dashboard is not started by this module (honest pending)."""
+        self.status["web"] = {
+            "status": "pending",
+            "host": self.config.WEB_HOST,
+            "port": self.config.WEB_PORT,
+            "note": "Not started here; start the web dashboard separately.",
+        }
+        return "PENDING - not started by APP_INTEGRATION"
 
     def _init_api(self) -> str:
-        """Initialize API endpoints"""
-        try:
-            # Would import API blueprint here
-            # For now, just mark as ready
-
-            endpoints = [
-                "POST /api/login",
-                "GET /api/dashboard",
-                "GET /api/products",
-                "GET /api/customers",
-                "GET /api/sales",
-                "GET /api/analytics/summary",
-                "GET /api/reports/sales",
-                "GET /api/reports/inventory",
-                "GET /api/payment/methods",
-                "GET /api/docs"
-            ]
-
-            self.status["api"] = {
-                "status": "ready",
-                "host": self.config.API_HOST,
-                "port": self.config.API_PORT,
-                "endpoints": len(endpoints)
-            }
-
-            return f"READY ({len(endpoints)} Endpoints)"
-        except Exception as e:
-            logger.error(f"API initialization failed: {e}")
-            return f"ERROR: {e}"
+        """API server is not started by this module (honest pending)."""
+        self.status["api"] = {
+            "status": "pending",
+            "host": self.config.API_HOST,
+            "port": self.config.API_PORT,
+            "note": "Not started here; start the API server separately.",
+        }
+        return "PENDING - not started by APP_INTEGRATION"
 
     def _get_status_summary(self) -> Dict[str, Any]:
         """Get initialization status summary"""
@@ -291,15 +270,15 @@ class SmartShopPOSIntegration:
         }
 
     def run_desktop_app(self):
-        """Run desktop application"""
+        """Run desktop application via THE entry point (main.py)."""
         if not self.config.DESKTOP_ENABLED:
             print("❌ Desktop application is disabled")
             return
 
         try:
-            print("\n🖥️  Launching Desktop Application...")
-            from desktop_app import DesktopAppLauncher
-            DesktopAppLauncher.launch(str(self.config.APP_ROOT))
+            print("\n🖥️  Launching Desktop Application (main.py)...")
+            from main import main as _main_entry
+            _main_entry()
         except Exception as e:
             logger.error(f"Failed to run desktop app: {e}")
             print(f"❌ Desktop app error: {e}")
@@ -311,10 +290,9 @@ class SmartShopPOSIntegration:
             return
 
         try:
-            print("\n🌐 Launching Web Dashboard...")
-            print(f"   URL: http://{self.config.WEB_HOST}:{self.config.WEB_PORT}")
-            # Would start Flask app here
-            print("   ℹ️  Web dashboard would run on the URL above")
+            print("\n🌐 Web Dashboard: PENDING")
+            print(f"   Configured URL: http://{self.config.WEB_HOST}:{self.config.WEB_PORT}")
+            print("   ℹ️  Not started by APP_INTEGRATION; start it separately.")
         except Exception as e:
             logger.error(f"Failed to run web dashboard: {e}")
             print(f"❌ Web dashboard error: {e}")
@@ -326,11 +304,10 @@ class SmartShopPOSIntegration:
             return
 
         try:
-            print("\n⚙️  Starting API Server...")
-            print(f"   Host: {self.config.API_HOST}")
-            print(f"   Port: {self.config.API_PORT}")
-            # Would start Flask API here
-            print("   ℹ️  API server would run on the configured host/port")
+            print("\n⚙️  API Server: PENDING")
+            print(f"   Configured host: {self.config.API_HOST}")
+            print(f"   Configured port: {self.config.API_PORT}")
+            print("   ℹ️  Not started by APP_INTEGRATION; start it separately.")
         except Exception as e:
             logger.error(f"Failed to run API server: {e}")
             print(f"❌ API server error: {e}")

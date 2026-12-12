@@ -1,4 +1,7 @@
-// Charts JavaScript
+// Charts JavaScript (connection pending: no fake chart data)
 function createChart(elementId, data) {
-    console.log('Creating chart for', elementId, data);
+    var el = document.getElementById(elementId);
+    if (el) {
+        el.textContent = 'সংযোগ বাকি / Connection pending';
+    }
 }

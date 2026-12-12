@@ -45,6 +45,81 @@ class ReportsWindow:
         for i, (text, command, color) in enumerate(reports):
             btn = tk.Button(reports_frame, text=text, command=command, bg=color, fg='white', font=('Arial', 12, 'bold'), width=25, height=2)
             btn.grid(row=i//2, column=i%2, padx=10, pady=10)
+
+        # Export / তালিকা — আসল export ফাংশন ও বিক্রয় তালিকার স্ক্রিনে যায়
+        actions_frame = ttk.Frame(self.window)
+        actions_frame.pack(fill=tk.X, padx=20, pady=10)
+
+        ttk.Button(actions_frame, text="📋 বিক্রয় তালিকা",
+                   command=self.open_sales_list).pack(side=tk.LEFT, padx=5)
+        ttk.Button(actions_frame, text="📄 PDF এক্সপোর্ট",
+                   command=self.export_pdf).pack(side=tk.LEFT, padx=5)
+        ttk.Button(actions_frame, text="📊 Excel এক্সপোর্ট",
+                   command=self.export_excel).pack(side=tk.LEFT, padx=5)
+
+    def open_sales_list(self):
+        """বিক্রয় তালিকার আসল স্ক্রিন খুলুন (DB-র বিক্রয় দেখায়)।"""
+        try:
+            from ui.ui_sales_list import SalesListWindow
+            SalesListWindow(self.window)
+        except Exception as e:
+            messagebox.showerror("ত্রুটি", f"বিক্রয় তালিকা খোলা যায়নি: {str(e)}")
+
+    def _sales_export_data(self):
+        """বর্তমান তারিখ-সীমার বিক্রয় সারাংশ — export-এর তথ্য।"""
+        from report.sales_report import SalesReport
+        start = self.start_date.get()
+        end = self.end_date.get()
+        report = SalesReport()
+        return {
+            "start": start,
+            "end": end,
+            "summary": report.get_summary(start, end),
+            "rows": report.get_range_report(start, end),
+        }
+
+    def _export(self, kind):
+        """PDF/Excel export — আসল ফাংশন ডাকে; না থাকলে সৎ বার্তা দেখায়।"""
+        from tkinter import filedialog
+        try:
+            data = self._sales_export_data()
+        except Exception as e:
+            messagebox.showerror("ত্রুটি", f"রিপোর্টের তথ্য পাওয়া যায়নি: {str(e)}")
+            return
+        if kind == "pdf":
+            ext, func_name = ".pdf", "export_to_pdf"
+            from report.pdf_export import export_to_pdf as export_func
+            filetypes = [("PDF ফাইল", "*.pdf")]
+        else:
+            ext, func_name = ".xlsx", "export_to_excel"
+            from report.excel_export import export_to_excel as export_func
+            filetypes = [("Excel ফাইল", "*.xlsx")]
+        filename = filedialog.asksaveasfilename(
+            defaultextension=ext, filetypes=filetypes,
+            initialfile=f"sales_report_{data['start']}_to_{data['end']}{ext}")
+        if not filename:
+            return
+        try:
+            result = export_func(data, filename)
+        except Exception as e:
+            messagebox.showerror("ত্রুটি", f"এক্সপোর্ট ব্যর্থ: {str(e)}")
+            return
+        if isinstance(result, dict) and result.get('success'):
+            messagebox.showinfo("সফল", f"এক্সপোর্ট হয়েছে।\n{filename}")
+        else:
+            message = (result.get('message') if isinstance(result, dict)
+                       else None)
+            messagebox.showwarning(
+                "সংযোগ বাকি",
+                message or f"সংযোগ বাকি / pending — {func_name} এখনো সংযুক্ত হয়নি।")
+
+    def export_pdf(self):
+        """বিক্রয় রিপোর্ট PDF-এ এক্সপোর্ট করুন"""
+        self._export("pdf")
+
+    def export_excel(self):
+        """বিক্রয় রিপোর্ট Excel-এ এক্সপোর্ট করুন"""
+        self._export("excel")
     
     def sales_report(self):
         """Show sales report"""

@@ -6,3 +6,8 @@ python-dotenv==1.0.0
 Werkzeug==3.0.1
 Jinja2==3.1.2
 gunicorn==21.2.0
+# Step 6 reports: real Excel export (report/excel_export.py). PDF export
+# is stdlib-only (report/pdf_writer.py) and needs no extra dependency.
+openpyxl==3.1.2
+# Step 7 secure online API: JWT auth (online_api/auth.py).
+PyJWT==2.8.0

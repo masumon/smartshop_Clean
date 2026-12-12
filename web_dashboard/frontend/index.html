@@ -39,7 +39,7 @@
 <body>
     <header>
         <h1>🛒 SmartShop POS</h1>
-        <p style="margin-top: 5px; opacity: 0.9;">Enterprise Dashboard v5.0.0</p>
+        <p style="margin-top: 5px; opacity: 0.9;">Enterprise Dashboard v<span data-app-version>—</span></p>
     </header>
 
     <div class="container">
@@ -72,18 +72,36 @@
         <div style="background: white; padding: 20px; border-radius: 10px; margin-top: 30px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
             <h2 style="color: #667eea; margin-bottom: 15px;">📊 সিস্টেম তথ্য</h2>
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px;">
-                <div><strong>Version:</strong> 5.0.0</div>
-                <div><strong>Platform:</strong> Heroku (Cloud)</div>
-                <div><strong>Status:</strong> ✅ Online</div>
-                <div><strong>Uptime:</strong> 24/7</div>
+                <div><strong>Version:</strong> <span data-app-version>—</span></div>
+                <div><strong>Platform:</strong> সংযোগ বাকি</div>
+                <div><strong>Status:</strong> সংযোগ বাকি / Connection pending</div>
+                <div><strong>Uptime:</strong> —</div>
             </div>
         </div>
     </div>
 
     <footer>
-        <p>SmartShop POS Enterprise System | © 2026 | Deployed on Heroku Cloud</p>
+        <p>SmartShop POS | © 2026 | সংযোগ বাকি</p>
     </footer>
 
+    <script>
+        // App version comes from version.py via the OpenAPI info.version;
+        // the placeholder stays "—" (pending) if the API is unreachable.
+        (async function loadAppVersion() {
+            try {
+                const response = await fetch('/api/docs/openapi.json');
+                if (!response.ok) return;
+                const spec = await response.json();
+                const version = spec && spec.info && spec.info.version;
+                if (version) {
+                    document.querySelectorAll('[data-app-version]')
+                        .forEach(el => { el.textContent = version; });
+                }
+            } catch (error) {
+                console.error('Error loading app version:', error);
+            }
+        })();
+    </script>
     <script src="dashboard.js"></script>
 </body>
 </html>

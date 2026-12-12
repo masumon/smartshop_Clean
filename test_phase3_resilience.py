@@ -125,7 +125,10 @@ class TestCircuitBreaker(unittest.TestCase):
         # Recovery timeout পর্যন্ত অপেক্ষা করুন
         time.sleep(1.1)
 
-        # Recovery attempt করা উচিত
+        # Recovery is lazy: the breaker only moves to half_open when the
+        # next call attempts recovery, not merely because time passed.
+        result = breaker.call(lambda: "OK")
+        self.assertEqual(result, "OK")
         self.assertEqual(breaker.state.value, "half_open")
 
         print("✓ Circuit breaker attempts recovery after timeout")

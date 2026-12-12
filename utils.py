@@ -9,8 +9,26 @@ import random
 import string
 import logging
 from datetime import datetime, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 import settings
+
+try:  # Decimal money foundation (core/money.py); utils keeps its legacy API.
+    from core.money import quantize_bdt, sum_money, to_decimal
+except Exception:  # pragma: no cover - core package unavailable
+    def to_decimal(value, default=None):
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return Decimal("0") if default is None else default
+        result = value if isinstance(value, Decimal) else Decimal(str(value).replace(",", ""))
+        if not result.is_finite():
+            raise ValueError(f"Invalid money value: {value!r}")
+        return result
+
+    def quantize_bdt(value):
+        return to_decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    def sum_money(values):
+        return quantize_bdt(sum((to_decimal(v) for v in values or []), Decimal("0")))
 
 logger = logging.getLogger(__name__)
 
@@ -60,8 +78,19 @@ def generate_unique_id(prefix="", length=8):
     return f"{prefix}{timestamp}{random_str}"
 
 def generate_invoice_no():
-    """Invoice নম্বর তৈরি করুন"""
-    return f"INV-{generate_unique_id(length=6)}"
+    """Invoice নম্বর তৈরি করুন.
+
+    Step 5: the old form was only a 1-second timestamp
+    (``generate_unique_id(length=6)`` adds no random part when the
+    timestamp is already 14 chars), so two sales in the same second
+    collided on the sales.invoice_no UNIQUE constraint. A 6-digit random
+    suffix makes a same-second collision ~1-in-a-million; the sale insert
+    still retries on a UNIQUE collision, so uniqueness never depends on
+    luck alone.
+    """
+    timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    random_str = ''.join(random.choices(string.digits, k=6))
+    return f"INV-{timestamp}{random_str}"
 
 def generate_quotation_no():
     """Quotation নম্বর তৈরি করুন"""
@@ -99,41 +128,43 @@ def truncate_string(text, max_length=50):
 # ==================== Number Operations ====================
 
 def format_currency(amount, symbol=None):
-    """টাকা ফরম্যাট করুন"""
-    if amount is None:
-        amount = 0
-    
+    """টাকা ফরম্যাট করুন (Decimal, BDT 2dp HALF_UP; legacy string shape)"""
     symbol = symbol or settings.DEFAULT_CURRENCY
     try:
-        amount = float(amount)
-        return f"{symbol} {amount:,.2f}"
-    except:
+        return f"{symbol} {quantize_bdt(amount):,.2f}"
+    except Exception:
         return f"{symbol} 0.00"
 
 def parse_currency(amount_str):
-    """Currency string পার্স করুন"""
-    if not amount_str:
+    """Currency string পার্স করুন (legacy float return; Decimal underneath).
+
+    Accepts ৳/Tk/BDT, commas and Bengali digits; a leading minus is kept.
+    Unparseable input returns 0.0, as before.
+    """
+    if amount_str is None or (isinstance(amount_str, str) and not amount_str.strip()):
         return 0.0
-    
-    # Remove currency symbol and commas
-    cleaned = re.sub(r'[^\d.]', '', str(amount_str))
     try:
-        return float(cleaned)
-    except:
+        return float(quantize_bdt(to_decimal(amount_str)))
+    except Exception:
         return 0.0
 
+def parse_currency_decimal(amount_str):
+    """Like parse_currency but returns the exact quantized Decimal."""
+    return quantize_bdt(to_decimal(amount_str))
+
 def calculate_percentage(amount, percentage):
-    """শতাংশ হিসাব করুন"""
+    """শতাংশ হিসাব করুন (exact Decimal math, legacy float return, unquantized)"""
     try:
-        return float(amount) * (float(percentage) / 100)
-    except:
+        return float(to_decimal(amount) * to_decimal(percentage) / Decimal("100"))
+    except Exception:
         return 0.0
 
 def round_amount(amount, decimals=2):
-    """Amount রাউন্ড করুন"""
+    """Amount রাউন্ড করুন (Decimal HALF_UP instead of float round-half-even)"""
     try:
-        return round(float(amount), decimals)
-    except:
+        quantum = Decimal("1").scaleb(-int(decimals))
+        return float(to_decimal(amount).quantize(quantum, rounding=ROUND_HALF_UP))
+    except Exception:
         return 0.0
 
 # ==================== Validation ====================
@@ -322,12 +353,12 @@ def validate_product_input(name, price, quantity=1, barcode=''):
     if len(name) < 2 or len(name) > 200:
         return "Product name must be 2-200 characters"
 
-    # Price validation
+    # Price validation (Decimal: rejects nan/inf)
     try:
-        price = float(price)
+        price = to_decimal(price)
         if price < 0:
             return "Price cannot be negative"
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, ArithmeticError):
         return "Invalid price format"
 
     # Quantity validation
@@ -422,8 +453,10 @@ def validate_amount(amount, min_value=0, max_value=None):
         True যদি ভ্যালিড, error message যদি invalid
     """
     try:
-        amount = float(amount)
-    except (ValueError, TypeError):
+        amount = to_decimal(amount)
+        min_value = to_decimal(min_value)
+        max_value = None if max_value is None else to_decimal(max_value)
+    except (ValueError, TypeError, ArithmeticError):
         return "Invalid amount format"
 
     if amount < min_value:

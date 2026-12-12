@@ -4,6 +4,7 @@ SmartShop POS - Phase 2 Integration Tests
 """
 import sys
 import os
+import time
 import unittest
 
 # Add parent directory to path
@@ -145,10 +146,10 @@ class TestValidationIntegration(unittest.TestCase):
         from customer.customer import CustomerManager
         manager = CustomerManager()
 
-        # Valid data
+        # Valid data; unique phone so re-runs don't fail on duplicate check
         valid_result = manager.add_customer(
             name="Valid Customer",
-            phone="01712345678"
+            phone="018%08d" % (int(time.time() * 1000) % 100000000)
         )
         self.assertTrue(valid_result['success'])
         print("✓ Valid customer created successfully")
@@ -170,7 +171,9 @@ class TestValidationIntegration(unittest.TestCase):
         valid_result = manager.add_product(
             name="Valid Product",
             price=500.00,
-            quantity=10
+            quantity=10,
+            # unique barcode: barcode is UNIQUE, re-runs must not collide
+            barcode="TEST%09d" % (int(time.time() * 1000) % 1000000000)
         )
         self.assertTrue(valid_result['success'])
         print("✓ Valid product created successfully")

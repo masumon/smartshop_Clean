@@ -7,10 +7,11 @@ Initializes all security components on application startup
 import logging
 from pathlib import Path
 from datetime import datetime
+from typing import Dict
 
 from .developer_credit import DeveloperCreditLock, verify_no_tampering
 from .settings_db import SettingsDB
-from .permission_manager import PermissionManager, FeatureAccess, UserRole
+from .permission_manager import Permission, PermissionManager, FeatureAccess, UserRole
 
 logger = logging.getLogger(__name__)
 
@@ -219,9 +220,6 @@ def get_security_status() -> Dict:
         "timestamp": datetime.now().isoformat()
     }
 
-
-# Type hints
-from typing import Dict
 
 if __name__ == "__main__":
     # Initialize security system on module execution

@@ -3,6 +3,7 @@ SmartShop POS - API Server
 নিরাপদ Flask API সার্ভার (Debug mode সম্পূর্ণ বন্ধ)
 """
 import logging
+from datetime import datetime, timezone
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 import settings
@@ -116,7 +117,7 @@ def status():
             'app_name': settings.APP_NAME,
             'version': settings.APP_VERSION,
             'environment': settings.ENVIRONMENT,
-            'timestamp': settings.get_current_datetime()
+            'timestamp': datetime.now(timezone.utc).isoformat()
         }
     })
 

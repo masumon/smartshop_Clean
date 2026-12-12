@@ -149,15 +149,7 @@ class SMSModuleWindow:
         
         tree.pack(fill=tk.BOTH, expand=True)
         
-        # Sample data
-        sample_logs = [
-            ('1', '01XXXXXXXXX', 'আপনার অর্ডার নিশ্চিত হয়েছে', 'সফল', '२०२६-०२-०४ १०:३०'),
-            ('2', '01XXXXXXXXX', 'বিশেষ অফার উপলব্ধ', 'সফল', '२०२६-०२-०४ ०९:००'),
-            ('3', '01XXXXXXXXX', 'আপনার অর্ডার শিপ করা হয়েছে', 'ব্যর্থ', '२०२६-०२-०३ १५:३०'),
-        ]
-        
-        for log in sample_logs:
-            tree.insert('', 'end', values=log)
+        # No sample logs: SMS connection pending
     
     def setup_settings(self, frame):
         """SMS সেটিংস"""
@@ -224,12 +216,12 @@ class SMSModuleWindow:
         
         try:
             result = self.sms_provider.send_sms(recipient, message)
-            if result:
-                messagebox.showinfo("সফল", f"SMS সফলভাবে পাঠানো হয়েছে")
+            if isinstance(result, dict) and result.get('success'):
+                messagebox.showinfo("সফল", "SMS সফলভাবে পাঠানো হয়েছে")
                 self.recipient_var.set("")
                 self.message_text.delete('1.0', tk.END)
             else:
-                messagebox.showerror("ব্যর্থ", "SMS পাঠানো ব্যর্থ")
+                messagebox.showwarning("সংযোগ বাকি", "SMS এখনো যুক্ত হয়নি; পাঠানো হয়নি")
         except Exception as e:
             messagebox.showerror("ত্রুটি", f"SMS পাঠানো ব্যর্থ: {str(e)}")
     
@@ -239,7 +231,7 @@ class SMSModuleWindow:
     
     def save_draft(self):
         """খসড়া সংরক্ষণ করুন"""
-        messagebox.showinfo("সংরক্ষিত", "খসড়া সফলভাবে সংরক্ষিত হয়েছে")
+        messagebox.showwarning("সংযোগ বাকি", "খসড়া সংরক্ষণ এখনো চালু হয়নি")
     
     def create_template(self):
         """নতুন টেমপ্লেট তৈরি করুন"""
@@ -252,16 +244,16 @@ class SMSModuleWindow:
     def delete_template(self):
         """টেমপ্লেট মুছুন"""
         if messagebox.askyesno("মুছুন", "এই টেমপ্লেটটি মুছতে চান?"):
-            messagebox.showinfo("মুছা হয়েছে", "টেমপ্লেট সফলভাবে মুছা হয়েছে")
+            messagebox.showwarning("সংযোগ বাকি", "টেমপ্লেট মুছা এখনো চালু হয়নি")
     
     def refresh_logs(self):
         """লগ রিফ্রেশ করুন"""
-        messagebox.showinfo("রিফ্রেশ", "লগ আপডেট করা হয়েছে")
+        messagebox.showwarning("সংযোগ বাকি", "SMS লগ এখনো যুক্ত হয়নি")
     
     def send_test_sms(self):
         """পরীক্ষা SMS পাঠান"""
-        messagebox.showinfo("পরীক্ষা SMS", "পরীক্ষা SMS সফলভাবে পাঠানো হয়েছে")
+        messagebox.showwarning("সংযোগ বাকি", "SMS এখনো যুক্ত হয়নি; পরীক্ষা SMS পাঠানো হয়নি")
     
     def save_sms_settings(self):
         """SMS সেটিংস সংরক্ষণ করুন"""
-        messagebox.showinfo("সংরক্ষিত", "SMS সেটিংস সফলভাবে সংরক্ষিত হয়েছে")
+        messagebox.showwarning("সংযোগ বাকি", "SMS সেটিংস সংরক্ষণ এখনো চালু হয়নি")

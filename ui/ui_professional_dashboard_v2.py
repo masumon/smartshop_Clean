@@ -35,8 +35,8 @@ class ProfessionalDashboard(BaseDashboard):
         user_info = tk.Frame(user_card, bg=self.COLORS['sidebar_hover'])
         user_info.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
 
-        user_name = self.user.get('full_name', 'Admin')[:15]
-        user_role = self.user.get('role', 'Administrator')[:20]
+        user_name = (self.user.get('full_name') or self.user.get('username') or '—')[:15]
+        user_role = str(self.user.get('role') or self.user.get('role_name') or '')[:20]
 
         tk.Label(
             user_info,
@@ -64,28 +64,30 @@ class ProfessionalDashboard(BaseDashboard):
         # Menu items
         menu_items = [
             ("Dashboard", self.load_dashboard_data),
-            ("Sales", lambda: self.show_section("Sales")),
-            ("Products", lambda: self.show_section("Products")),
-            ("Customers", lambda: self.show_section("Customers")),
-            ("Reports", lambda: self.show_section("Reports")),
-            ("Services", lambda: self.show_section("Services")),
-            ("Payments", lambda: self.show_section("Payments")),
-            ("AI Assistant", lambda: self.show_section("AI")),
-            ("SMS", lambda: self.show_section("SMS")),
-            ("Users", lambda: self.show_section("Users")),
-            ("Orders", lambda: self.show_section("Orders")),
-            ("Cloud Sync", lambda: self.show_section("Cloud")),
-            ("Backup", lambda: self.show_section("Backup")),
-            ("Settings", lambda: self.show_section("Settings")),
-            ("Warranty", lambda: self.show_section("Warranty")),
-            ("Expenses", lambda: self.show_section("Expenses")),
-            ("Loyalty", lambda: self.show_section("Loyalty")),
+            ("Sales", lambda: self.open_section("Sales")),
+            ("Products", lambda: self.open_section("Products")),
+            ("Customers", lambda: self.open_section("Customers")),
+            ("Reports", lambda: self.open_section("Reports")),
+            ("Services", lambda: self.open_section("Services")),
+            ("Quotations", lambda: self.open_section("Quotations")),
+            ("Payments", lambda: self.open_section("Payments")),
+            ("AI Assistant", lambda: self.open_section("AI")),
+            ("SMS", lambda: self.open_section("SMS")),
+            ("Users", lambda: self.open_section("Users")),
+            ("Orders", lambda: self.open_section("Orders")),
+            ("Cloud Sync", lambda: self.open_section("Cloud")),
+            ("Backup", lambda: self.open_section("Backup")),
+            ("Settings", lambda: self.open_section("Settings")),
+            ("Warranty", lambda: self.open_section("Warranty")),
+            ("Expenses", lambda: self.open_section("Expenses")),
+            ("Loyalty", lambda: self.open_section("Loyalty")),
         ]
 
+        from ui.ui_theme import menu_label
         for menu_text, command in menu_items:
             btn = tk.Button(
                 menu_frame,
-                text=menu_text,
+                text=menu_label(menu_text),
                 command=command,
                 font=("Arial", 11),
                 bg=self.COLORS['sidebar'],
@@ -121,7 +123,7 @@ class ProfessionalDashboard(BaseDashboard):
         # Dashboard title
         title = tk.Label(
             self.content_frame,
-            text="Dashboard Overview",
+            text="🏠 ড্যাশবোর্ড (Dashboard Overview)",
             font=("Arial", 16, "bold"),
             fg=self.COLORS['text_dark'],
             bg=self.COLORS['main_bg']
@@ -132,45 +134,149 @@ class ProfessionalDashboard(BaseDashboard):
         metrics_frame = tk.Frame(self.content_frame, bg=self.COLORS['main_bg'])
         metrics_frame.pack(fill=tk.X, padx=15, pady=10)
 
-        self.create_metric_card(metrics_frame, "Total Sales", "৳ 0", self.COLORS['primary'])
-        self.create_metric_card(metrics_frame, "Products", "0", self.COLORS['success'])
-        self.create_metric_card(metrics_frame, "Customers", "0", self.COLORS['warning'])
-        self.create_metric_card(metrics_frame, "Orders", "0", self.COLORS['info'])
+        # Real values only; "—" + pending note when data is unavailable
+        total_sales = self.safe_scalar("SELECT COALESCE(SUM(total_amount),0) FROM sales")
+        products = self.safe_scalar("SELECT COUNT(*) FROM products")
+        customers = self.safe_scalar("SELECT COUNT(*) FROM customers")
+        orders = self.safe_scalar("SELECT COUNT(*) FROM online_orders")
+        self.create_metric_card(metrics_frame, "মোট বিক্রয় (Total Sales)",
+                                self.fmt_metric(total_sales, "৳ "), self.COLORS['primary'])
+        self.create_metric_card(metrics_frame, "পণ্য (Products)",
+                                self.fmt_metric(products), self.COLORS['success'])
+        self.create_metric_card(metrics_frame, "কাস্টমার (Customers)",
+                                self.fmt_metric(customers), self.COLORS['warning'])
+        self.create_metric_card(metrics_frame, "অনলাইন অর্ডার (Orders)",
+                                self.fmt_metric(orders), self.COLORS['info'])
+        if None in (total_sales, products, customers, orders):
+            tk.Label(self.content_frame,
+                     text="কিছু তথ্য সংযোগ বাকি / pending — ভুয়া সংখ্যা দেখানো হচ্ছে না।",
+                     font=("Arial", 10), fg=self.COLORS['text_light'],
+                     bg=self.COLORS['main_bg']).pack(fill=tk.X, padx=15)
 
-        # Recent transactions
+        # Recent transactions — real sales; the empty state is shown only
+        # when the query succeeds and there really are no sales, while an
+        # unavailable database shows an honest pending note instead.
+        recent_rows = self._safe_rows(
+            "SELECT s.invoice_no AS invoice_no, s.total_amount AS amount, "
+            "s.status AS status, s.created_at AS created_at, "
+            "c.name AS customer FROM sales s "
+            "LEFT JOIN customers c ON c.id = s.customer_id "
+            "ORDER BY s.created_at DESC, s.id DESC LIMIT 10")
+
         def populate_transactions(frame):
-            tk.Label(
-                frame,
-                text="No recent transactions",
-                font=("Arial", 11),
-                fg=self.COLORS['text_light'],
-                bg=self.COLORS['card_bg']
-            ).pack(pady=20)
+            if recent_rows is None:
+                tk.Label(
+                    frame,
+                    text="সংযোগ বাকি / pending — লেনদেনের তথ্য পাওয়া যায়নি।",
+                    font=("Arial", 11),
+                    fg=self.COLORS['text_light'],
+                    bg=self.COLORS['card_bg']
+                ).pack(pady=20)
+                return
+            if not recent_rows:
+                tk.Label(
+                    frame,
+                    text="সাম্প্রতিক লেনদেন নেই (No recent transactions)",
+                    font=("Arial", 11),
+                    fg=self.COLORS['text_light'],
+                    bg=self.COLORS['card_bg']
+                ).pack(pady=20)
+                return
+            for row in recent_rows:
+                if not isinstance(row, dict):
+                    continue
+                amount = row.get('amount')
+                text = (
+                    f"{row.get('created_at') or '—'}  •  "
+                    f"{row.get('invoice_no') or 'Sale'}  •  "
+                    f"{row.get('customer') or '—'}  •  "
+                    f"{'—' if amount is None else f'৳ {amount}'}  •  "
+                    f"{row.get('status') or '—'}"
+                )
+                tk.Label(
+                    frame, text=text, font=("Arial", 11),
+                    fg=self.COLORS['text_dark'], bg=self.COLORS['card_bg'],
+                    anchor="w",
+                ).pack(fill=tk.X, pady=2)
 
         self.create_card(
             self.content_frame,
-            "Recent Transactions",
+            "সাম্প্রতিক লেনদেন (Recent Transactions)",
             populate_transactions
         )
 
-        # Daily summary
+        # Daily summary — today's real sales/expense totals; pending only
+        # when the underlying query is unavailable (a real ৳ 0 stays ৳ 0).
+        today_sales = self.safe_scalar(
+            "SELECT COALESCE(SUM(total_amount), 0) FROM sales "
+            "WHERE date(created_at, 'localtime') = date('now', 'localtime')")
+        today_count = self.safe_scalar(
+            "SELECT COUNT(*) FROM sales "
+            "WHERE date(created_at, 'localtime') = date('now', 'localtime')")
+        today_expenses = self.safe_scalar(
+            "SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE "
+            "(expense_date IS NOT NULL "
+            "AND date(expense_date) = date('now', 'localtime')) OR "
+            "(expense_date IS NULL "
+            "AND date(created_at, 'localtime') = date('now', 'localtime'))")
+
         def populate_summary(frame):
-            tk.Label(
-                frame,
-                text="Daily summary data will appear here",
-                font=("Arial", 11),
-                fg=self.COLORS['text_light'],
-                bg=self.COLORS['card_bg']
-            ).pack(pady=20)
+            if today_sales is None and today_count is None \
+                    and today_expenses is None:
+                tk.Label(
+                    frame,
+                    text="সংযোগ বাকি / pending — আজকের সারসংক্ষেপ পাওয়া যায়নি।",
+                    font=("Arial", 11),
+                    fg=self.COLORS['text_light'],
+                    bg=self.COLORS['card_bg']
+                ).pack(pady=20)
+                return
+            lines = [
+                f"আজকের বিক্রয়: {self.fmt_metric(today_sales, '৳ ')}",
+                f"আজকের লেনদেন: {self.fmt_metric(today_count)} টি",
+                f"আজকের খরচ: {self.fmt_metric(today_expenses, '৳ ')}",
+            ]
+            for line in lines:
+                tk.Label(
+                    frame, text=line, font=("Arial", 11),
+                    fg=self.COLORS['text_dark'], bg=self.COLORS['card_bg'],
+                    anchor="w",
+                ).pack(fill=tk.X, pady=2)
+            if None in (today_sales, today_count, today_expenses):
+                tk.Label(
+                    frame,
+                    text="কিছু তথ্য সংযোগ বাকি / pending।",
+                    font=("Arial", 10),
+                    fg=self.COLORS['text_light'],
+                    bg=self.COLORS['card_bg'],
+                    anchor="w",
+                ).pack(fill=tk.X, pady=2)
 
         self.create_card(
             self.content_frame,
-            "Daily Summary",
+            "আজকের সারসংক্ষেপ (Daily Summary)",
             populate_summary
         )
 
+    @staticmethod
+    def _safe_rows(sql):
+        """Real DB rows via existing db API; None if unavailable."""
+        try:
+            from db import get_db
+            fetch_all = getattr(get_db(), "fetch_all", None)
+            if not callable(fetch_all):
+                return None
+            rows = fetch_all(sql)
+            return list(rows) if rows is not None else None
+        except Exception:
+            return None
+
     def show_section(self, section_name):
-        """Display specific section"""
+        """Compatibility: open existing screen or honest pending."""
+        return self.open_section(section_name)
+
+    def _show_section_pending(self, section_name):
+        """Display specific section (pending page)"""
         for widget in self.content_frame.winfo_children():
             widget.destroy()
 
@@ -185,7 +291,7 @@ class ProfessionalDashboard(BaseDashboard):
 
         content = tk.Label(
             self.content_frame,
-            text=f"{section_name} section is under development",
+            text="সংযোগ বাকি / pending — এই অংশের স্ক্রিন এখনো সংযুক্ত হয়নি।",
             font=("Arial", 12),
             fg=self.COLORS['text_light'],
             bg=self.COLORS['main_bg']
@@ -194,5 +300,7 @@ class ProfessionalDashboard(BaseDashboard):
 
     def logout(self):
         """Handle logout"""
-        if messagebox.askyesno("Logout", "Are you sure you want to logout?"):
+        if messagebox.askyesno("লগআউট (Logout)",
+                               "আপনি কি লগআউট করতে চান? "
+                               "(Are you sure you want to logout?)"):
             self.root.destroy()
