@@ -36,13 +36,18 @@ APP_NAME = "SmartShop-POS-%s" % __version__
 # NOTE: database/smartshop.db is deliberately NOT bundled: a fresh shop
 # must start with its own database (created on first run), never with a
 # developer/test database containing other people's data.
-datas = [
+_datas_candidates = [
     (os.path.join(ROOT, "config"), "config"),
     (os.path.join(ROOT, "assets"), "assets"),
     (os.path.join(ROOT, "database", "migrations"),
      os.path.join("database", "migrations")),
     (os.path.join(ROOT, "docs"), "docs"),
 ]
+# Only bundle paths that actually exist in this checkout. A fresh clone
+# has no assets/ (it holds only empty folders, which git does not track),
+# and PyInstaller aborts the whole build on a missing datas path.
+datas = [(src, dst) for src, dst in _datas_candidates
+         if os.path.exists(src)]
 
 hiddenimports = [
     "tkinter",
