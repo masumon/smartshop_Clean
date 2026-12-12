@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from version import __version__  # noqa: E402  (single source of truth)
 
 __all__ = ["main", "launch", "setup_logging", "validate_environment",
-           "show_dashboard_selection", "__version__"]
+           "show_dashboard_selection", "ensure_desktop_secrets", "__version__"]
 
 # ================================
 # SECURITY: Setup Logging Before Anything
@@ -152,10 +152,58 @@ def show_dashboard_selection():
     selection_root.mainloop()
     return selected_dashboard["value"]
 
+def ensure_desktop_secrets(base_dir=None):
+    """Frozen desktop build: create this shop's own local secrets once.
+
+    settings.py fails closed in production without strong API/JWT
+    secrets (correct for a server). A shop PC installing the EXE has
+    no environment variables, so on first run we generate random
+    per-install secrets, store them in config/local_secrets.json
+    beside the exe, and reuse them afterwards. Never a known/default
+    secret; a non-frozen (server/source) run is untouched.
+    Returns the secrets file path.
+    """
+    import json
+    import secrets as _secrets
+    from pathlib import Path
+
+    if base_dir is None:
+        base_dir = Path(sys.executable).resolve().parent
+    config_dir = Path(base_dir) / "config"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    secrets_file = config_dir / "local_secrets.json"
+    stored = {}
+    if secrets_file.exists():
+        try:
+            stored = json.loads(secrets_file.read_text(encoding="utf-8"))
+        except Exception:
+            stored = {}
+    changed = False
+    for key in ("API_SECRET_KEY", "JWT_SECRET_KEY"):
+        value = os.getenv(key, "") or stored.get(key, "")
+        if len(value) < 32:
+            value = _secrets.token_urlsafe(48)
+            stored[key] = value
+            changed = True
+        os.environ[key] = value
+    if changed:
+        secrets_file.write_text(json.dumps(stored), encoding="utf-8")
+        try:
+            os.chmod(secrets_file, 0o600)
+        except Exception:
+            pass
+    return secrets_file
+
+
 def main():
     """Main entry point - Production Ready (the one desktop entry point)."""
     settings = None
     try:
+        # Installed EXE: per-shop local secrets before settings loads,
+        # so a fresh install opens with zero manual configuration.
+        if getattr(sys, "frozen", False):
+            ensure_desktop_secrets()
+
         # Step 0: Logging first (also loads settings)
         setup_logging()
 
@@ -171,6 +219,17 @@ def main():
         from ui.ui_professional_dashboard_v2 import ProfessionalDashboard
         from ui.ui_analytics_dashboard_v2 import ProfessionalAnalyticsDashboard
         import tkinter as tk
+
+        # Step 3.5: First run on a fresh shop database - the owner
+        # creates the first Admin account (no demo/default password).
+        from core.first_run import needs_first_run_setup
+        if needs_first_run_setup():
+            logger.info("🆕 First run: showing Admin setup window...")
+            from ui.ui_first_run import run_first_run_setup
+            if not run_first_run_setup():
+                logger.warning("⚠️  First-run setup cancelled by user")
+                print("❌ Setup cancelled")
+                return
 
         # Step 4: Show login window
         logger.info("🔐 Starting login process...")

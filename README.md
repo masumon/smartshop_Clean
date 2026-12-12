@@ -1,5 +1,25 @@
 # SmartShop POS v5.0.0
 
+## ⬇️ এক ক্লিকে ডাউনলোড ও ইনস্টল (Windows)
+
+### 👉 [**SmartShop POS ইনস্টলার ডাউনলোড করুন**](https://github.com/masumon/smartshop_Clean/releases/latest)
+
+1. উপরের লিংকে ক্লিক করুন, তারপর **SmartShop-POS-...-Setup.exe** ফাইলে ক্লিক করে ডাউনলোড করুন।
+2. ডাউনলোড করা ফাইলে ডাবল-ক্লিক করুন → **Next → Install → Finish**।
+3. Desktop-এর **SmartShop POS** আইকনে ক্লিক করুন।
+4. প্রথমবার নিজের ইউজারনেম ও পাসওয়ার্ড (কমপক্ষে ১০ অক্ষর, বড় হাতের+ছোট হাতের অক্ষর, সংখ্যা ও চিহ্নসহ) দিয়ে Admin অ্যাকাউন্ট বানান, তারপর লগইন করুন। কোনো ডেমো পাসওয়ার্ড নেই।
+5. ইন্টারনেট ছাড়াই দোকানের সব কাজ চলবে।
+
+> ⚠️ প্রথম ইনস্টলার তৈরি হতে একবার GitHub-এ **Actions →
+> Windows Installer → Run workflow** চালাতে হবে; সেটা শেষ হলেই
+> উপরের লিংকে ইনস্টলার পাওয়া যাবে। তার আগে লিংকে কিছু নাও থাকতে পারে।
+>
+> ইনস্টলারটি GitHub Actions দিয়ে Windows-এ তৈরি হয়
+> (`.github/workflows/windows-installer.yml`)। নতুন ইনস্টলার
+> প্রকাশ করতে: GitHub-এ **Actions → Windows Installer → Run workflow**।
+> Repo private হলে এই ডাউনলোড লিংক শুধু GitHub-এ login করা ও
+> repo-তে অনুমতি থাকা ব্যক্তির জন্য কাজ করবে।
+
 দোকানের জন্য অফলাইন-প্রথম POS (Tkinter ডেস্কটপ অ্যাপ + SQLite),
 সঙ্গে আলাদা অনলাইন API/সিঙ্ক স্তর। একটাই এন্ট্রি পয়েন্ট: `main.py`,
 একটাই সংস্করণের উৎস: `version.py` (5.0.0)।
