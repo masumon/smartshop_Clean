@@ -13,6 +13,8 @@
 > ⚠️ প্রথম ইনস্টলার তৈরি হতে একবার GitHub-এ **Actions →
 > Windows Installer → Run workflow** চালাতে হবে; সেটা শেষ হলেই
 > উপরের লিংকে ইনস্টলার পাওয়া যাবে। তার আগে লিংকে কিছু নাও থাকতে পারে।
+> Actions-এ "Windows Installer" না দেখলে আগে `packaging/windows-installer.yml`
+> ফাইলের লেখা কপি করে `.github/workflows/windows-installer.yml` নামে নতুন ফাইল বানান।
 >
 > ইনস্টলারটি GitHub Actions দিয়ে Windows-এ তৈরি হয়
 > (`.github/workflows/windows-installer.yml`)। নতুন ইনস্টলার
