@@ -200,7 +200,7 @@ class BaseDashboard(ABC):
             logo_frame,
             text="SmartShop POS",
             font=("Arial", 16, "bold"),
-            fg="#ffffff",
+            fg=self.COLORS.get('sidebar_text', '#ffffff'),
             bg=self.COLORS['sidebar']
         ).pack()
 
@@ -208,7 +208,7 @@ class BaseDashboard(ABC):
             logo_frame,
             text=f"v{__version__}",
             font=("Arial", 9),
-            fg="#8b8b8b",
+            fg=self.COLORS.get('sidebar_text', '#8b8b8b'),
             bg=self.COLORS['sidebar']
         ).pack()
 
@@ -231,7 +231,7 @@ class BaseDashboard(ABC):
             footer,
             text=f"লগইন করা আছে (Logged in as):\n{user_name}",
             font=("Arial", 9),
-            fg="#ffffff",
+            fg=self.COLORS.get('sidebar_text', '#ffffff'),
             bg=self.COLORS['sidebar_hover'],
             justify=tk.LEFT
         ).pack(padx=15, pady=10, fill=tk.X)
@@ -241,10 +241,10 @@ class BaseDashboard(ABC):
                           ("🚪 লগআউট", lambda: self.logout())):
             tk.Button(
                 footer, text=text, command=cmd, font=("Arial", 10),
-                bg=self.COLORS['sidebar_hover'], fg="#ffffff", anchor="w",
+                bg=self.COLORS['sidebar_hover'], fg=self.COLORS.get('sidebar_text', '#ffffff'), anchor="w",
                 padx=15, pady=8, relief=tk.FLAT, bd=0, cursor="hand2",
                 activebackground=self.COLORS['sidebar'],
-                activeforeground="#ffffff",
+                activeforeground=self.COLORS.get('sidebar_text', '#ffffff'),
             ).pack(fill=tk.X, padx=0, pady=1)
 
     def create_topbar(self, parent):

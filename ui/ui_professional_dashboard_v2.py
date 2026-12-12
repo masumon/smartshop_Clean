@@ -54,12 +54,59 @@ class ProfessionalDashboard(BaseDashboard):
             fg="#cbd5e1"
         ).pack(anchor="w")
 
-        # Menu area
-        menu_canvas = tk.Canvas(sidebar, bg=self.COLORS['sidebar'], highlightthickness=0)
-        menu_canvas.pack(fill=tk.BOTH, expand=True, padx=5, pady=10)
+        # Menu area — scrollable so every item stays reachable even when
+        # the window is shorter than the full 18-item menu (visible
+        # scrollbar + mousewheel + canvas/frame width sync).
+        menu_container = tk.Frame(sidebar, bg=self.COLORS['sidebar'])
+        menu_container.pack(fill=tk.BOTH, expand=True, padx=5, pady=10)
+
+        menu_canvas = tk.Canvas(menu_container, bg=self.COLORS['sidebar'],
+                                highlightthickness=0)
+        menu_scrollbar = tk.Scrollbar(
+            menu_container, orient=tk.VERTICAL,
+            command=menu_canvas.yview,
+            bg=self.COLORS['sidebar_hover'],
+            troughcolor=self.COLORS['sidebar'],
+            activebackground=self.COLORS['primary'])
+        menu_canvas.configure(yscrollcommand=menu_scrollbar.set)
+        menu_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        menu_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         menu_frame = tk.Frame(menu_canvas, bg=self.COLORS['sidebar'])
-        menu_canvas.create_window((0, 0), window=menu_frame, anchor="nw")
+        menu_window = menu_canvas.create_window(
+            (0, 0), window=menu_frame, anchor="nw")
+
+        def _sync_scrollregion(_event=None):
+            menu_canvas.configure(scrollregion=menu_canvas.bbox("all"))
+
+        def _sync_width(event):
+            menu_canvas.itemconfigure(menu_window, width=event.width)
+
+        menu_frame.bind("<Configure>", _sync_scrollregion)
+        menu_canvas.bind("<Configure>", _sync_width)
+
+        def _on_mousewheel(event):
+            # Windows/macOS send <MouseWheel> with delta; Linux X11 sends
+            # <Button-4>/<Button-5>.  Scroll the menu, nothing else.
+            if getattr(event, "num", None) == 4:
+                units = -1
+            elif getattr(event, "num", None) == 5:
+                units = 1
+            elif getattr(event, "delta", 0):
+                units = -1 if event.delta > 0 else 1
+            else:
+                return
+            menu_canvas.yview_scroll(units, "units")
+
+        for _widget in (menu_canvas, menu_frame):
+            _widget.bind("<MouseWheel>", _on_mousewheel)
+            _widget.bind("<Button-4>", _on_mousewheel)
+            _widget.bind("<Button-5>", _on_mousewheel)
+
+        # Kept for tests / later wiring; the widgets above are the UI.
+        self.menu_canvas = menu_canvas
+        self.menu_scrollbar = menu_scrollbar
+        self.menu_buttons = []
 
         # Menu items
         menu_items = [
@@ -81,6 +128,7 @@ class ProfessionalDashboard(BaseDashboard):
             ("Warranty", lambda: self.open_section("Warranty")),
             ("Expenses", lambda: self.open_section("Expenses")),
             ("Loyalty", lambda: self.open_section("Loyalty")),
+            ("Analytics", self.open_analytics_dashboard),
         ]
 
         from ui.ui_theme import menu_label
@@ -94,14 +142,14 @@ class ProfessionalDashboard(BaseDashboard):
                 fg="white",
                 anchor="w",
                 padx=15,
-                pady=12,
+                pady=7,
                 relief=tk.FLAT,
                 bd=0,
                 activebackground=self.COLORS['sidebar_hover'],
                 activeforeground="white",
                 cursor="hand2"
             )
-            btn.pack(fill=tk.X, padx=0, pady=2)
+            btn.pack(fill=tk.X, padx=0, pady=1)
             btn.bind(
                 "<Enter>",
                 lambda e, b=btn: b.config(bg=self.COLORS['sidebar_hover'])
@@ -110,9 +158,28 @@ class ProfessionalDashboard(BaseDashboard):
                 "<Leave>",
                 lambda e, b=btn: b.config(bg=self.COLORS['sidebar'])
             )
+            # Wheel over a menu button scrolls the menu too (the buttons
+            # cover most of the canvas, so canvas-only binding is not
+            # enough for the owner to reach the bottom items).
+            btn.bind("<MouseWheel>", _on_mousewheel)
+            btn.bind("<Button-4>", _on_mousewheel)
+            btn.bind("<Button-5>", _on_mousewheel)
+            self.menu_buttons.append(btn)
 
         menu_frame.update_idletasks()
         menu_canvas.configure(scrollregion=menu_canvas.bbox("all"))
+
+    def open_analytics_dashboard(self):
+        """Switch to the Analytics dashboard in the same window.
+
+        Login goes straight to this full-feature dashboard; Analytics
+        stays one click away (sidebar + feature grid), never dropped.
+        """
+        from ui.ui_analytics_dashboard_v2 import (
+            ProfessionalAnalyticsDashboard)
+        for widget in self.root.winfo_children():
+            widget.destroy()
+        return ProfessionalAnalyticsDashboard(self.root, self.user)
 
     def load_dashboard_data(self):
         """Load and display dashboard data"""
@@ -129,6 +196,68 @@ class ProfessionalDashboard(BaseDashboard):
             bg=self.COLORS['main_bg']
         )
         title.pack(fill=tk.X, padx=15, pady=(15, 10))
+
+        # All-features card grid — prominent, right under the title, so
+        # the owner sees every section at a glance instead of an empty
+        # dashboard.  Each card opens its real section through
+        # open_section() (the permission gate lives inside it).
+        from ui.ui_theme import menu_label
+        tk.Label(
+            self.content_frame,
+            text="🧩 সব ফিচার (All Features) — যেকোনোটিতে ক্লিক করুন",
+            font=("Arial", 14, "bold"),
+            fg=self.COLORS['text_dark'],
+            bg=self.COLORS['main_bg']
+        ).pack(fill=tk.X, padx=15, pady=(5, 5))
+
+        feature_sections = [
+            "Sales", "Products", "Customers", "Quotations",
+            "Services", "Warranty", "Loyalty", "Expenses",
+            "Reports", "Orders", "Payments", "SMS",
+            "AI", "Cloud", "Backup", "Settings", "Users", "Analytics",
+        ]
+        feature_colours = [
+            self.COLORS['primary'], self.COLORS['success'],
+            self.COLORS['info'], self.COLORS['warning'],
+        ]
+        features_frame = tk.Frame(self.content_frame,
+                                  bg=self.COLORS['main_bg'])
+        features_frame.pack(fill=tk.X, padx=15, pady=(0, 10))
+        for column in range(4):
+            features_frame.columnconfigure(column, weight=1,
+                                           uniform="feature")
+
+        self.feature_buttons = {}
+        for index, section in enumerate(feature_sections):
+            colour = feature_colours[index % len(feature_colours)]
+            btn = tk.Button(
+                features_frame,
+                text=menu_label(section),
+                command=(self.open_analytics_dashboard
+                         if section == "Analytics"
+                         else lambda s=section: self.open_section(s)),
+                font=("Arial", 12, "bold"),
+                bg=colour,
+                fg="white",
+                padx=10,
+                pady=14,
+                relief=tk.FLAT,
+                bd=0,
+                activebackground=self.COLORS['sidebar_hover'],
+                activeforeground="white",
+                cursor="hand2",
+                wraplength=220,
+            )
+            btn.grid(row=index // 4, column=index % 4,
+                     sticky="nsew", padx=5, pady=5)
+            btn.bind(
+                "<Enter>",
+                lambda e, b=btn: b.config(
+                    bg=self.COLORS['sidebar_hover']))
+            btn.bind(
+                "<Leave>",
+                lambda e, b=btn, c=colour: b.config(bg=c))
+            self.feature_buttons[section] = btn
 
         # Key metrics
         metrics_frame = tk.Frame(self.content_frame, bg=self.COLORS['main_bg'])

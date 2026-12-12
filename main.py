@@ -73,7 +73,11 @@ def validate_environment():
 
 def show_dashboard_selection():
     """ড্যাশবোর্ড নির্বাচন উইন্ডো — Bangla-first, theme-aware, keyboard
-    1 = Professional, 2 = Analytics, Enter = Professional (default)."""
+    1 = Professional, 2 = Analytics, Enter = Professional (default).
+
+    Kept defined/exported for reuse and tests, but NOT called by the
+    main login flow any more: login opens the full Professional
+    dashboard directly so no feature looks missing."""
     import tkinter as tk
 
     from ui.ui_theme import (apply_ttk_theme, clamped_geometry,
@@ -217,7 +221,9 @@ def main():
         logger.info("📦 Loading UI modules...")
         from ui.ui_login import LoginWindow
         from ui.ui_professional_dashboard_v2 import ProfessionalDashboard
-        from ui.ui_analytics_dashboard_v2 import ProfessionalAnalyticsDashboard
+        # ProfessionalAnalyticsDashboard stays importable from
+        # ui.ui_analytics_dashboard_v2 (nothing dropped); it is just no
+        # longer a login-time choice — see below.
         import tkinter as tk
 
         # Step 3.5: First run on a fresh shop database - the owner
@@ -264,26 +270,21 @@ def main():
             except Exception as queue_error:
                 logger.warning(f"External queue drainer not started: {queue_error}")
 
-            # ড্যাশবোর্ড নির্বাচন
-            logger.info("📊 Showing dashboard selection...")
-            dashboard_type = show_dashboard_selection()
-            logger.info(f"✓ Selected dashboard: {dashboard_type}")
-
-            # Create main window with selected dashboard.
-            # LoginWindow owned (and already destroyed) its own root and
-            # show_dashboard_selection() destroyed its root before
-            # returning, so this fresh root is never destroyed under the
+            # Login goes STRAIGHT to the full Professional dashboard.
+            # The old dashboard-selection window confused the owner:
+            # picking Analytics showed only a few menu items and looked
+            # like the app had no features. show_dashboard_selection()
+            # stays defined/exported for reuse, but the main flow does
+            # not call it. (Analytics reachability from inside the
+            # Professional dashboard is handled there, not here.)
+            # LoginWindow owned (and already destroyed) its own root,
+            # so this fresh root is never destroyed under the
             # dashboard - login -> dashboard cannot lose its window.
             root = tk.Tk()
 
             try:
-                if dashboard_type == "analytics":
-                    logger.info("📈 Loading Analytics Dashboard...")
-                    app = ProfessionalAnalyticsDashboard(root, user)
-                else:
-                    # Default to professional dashboard
-                    logger.info("📊 Loading Professional Dashboard...")
-                    app = ProfessionalDashboard(root, user)
+                logger.info("📊 Loading Professional Dashboard...")
+                app = ProfessionalDashboard(root, user)
 
                 logger.info("✓ Dashboard loaded successfully")
                 root.mainloop()
@@ -338,7 +339,7 @@ def launch():
     """Shared launcher used by desktop_app.py / APP_INTEGRATION.py.
 
     Delegates to main() so every desktop path runs the identical
-    login -> dashboard-selection -> dashboard flow.
+    login -> Professional dashboard flow (no selection window).
     """
     return main()
 
